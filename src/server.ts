@@ -40,18 +40,33 @@ app.get("/test", (req, res) => {
 });
 
 // Endpoint para recibir planillas
-app.post("/api/planillas", upload.single("archivo"), (req, res) => {
+app.post("/api/planillas", (req, res) => {
 
-  if (!req.file) {
-    return res.status(400).json({
-      mensaje: "No se recibió ningún archivo"
+  upload.single("archivo")(req, res, (err) => {
+
+    // Error de Multer
+    if (err) {
+      return res.status(400).json({
+        exitoso: false,
+        mensaje: err.message
+      });
+    }
+
+    // No se recibió archivo
+    if (!req.file) {
+      return res.status(400).json({
+        exitoso: false,
+        mensaje: "No se recibió ningún archivo"
+      });
+    }
+
+    // Archivo recibido correctamente
+    res.status(200).json({
+      exitoso: true,
+      mensaje: "Planilla recibida correctamente",
+      archivo: req.file.originalname,
+      tamaño: req.file.size
     });
-  }
-
-  res.status(200).json({
-    mensaje: "Planilla recibida correctamente",
-    archivo: req.file.originalname,
-    tamaño: req.file.size
   });
 });
 
