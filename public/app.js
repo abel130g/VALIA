@@ -47,21 +47,33 @@ $('upload-form').addEventListener('submit', async event => {
   body.append('archivo', selected);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 60000);
-  try {
+ try {
     const response = await fetch(ENDPOINT, { method: 'POST', body, signal: controller.signal });
-    const data = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(data?.mensaje || (response.status === 413 ? 'El archivo supera el tamaño permitido por el servidor.' : `El servidor rechazó la carga (HTTP ${response.status}). Revisa el formato y el tamaño del archivo.`));
-    if (!data || typeof data.archivo !== 'string' || typeof data['tamaño'] !== 'number') throw new Error('La respuesta del servidor no permite confirmar la recepción. Verifica con el equipo antes de volver a enviar.');
-    status(`Archivo recibido: ${data.archivo}. La recepción no confirma que los datos de la planilla sean correctos.`, 'success');
+    
+    // Si el servidor responde con un error (ej. 400 o 500), intentamos leer el JSON de error
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      throw new Error(data?.mensaje || (response.status === 413 ? 'El archivo supera el tamaño permitido por el servidor.' : `El servidor rechazó la carga (HTTP ${response.status}). Revisa el formato y el tamaño del archivo.`));
+    }
+
+    // Como el servidor respondió OK, recibimos el Excel binario (Blob)
+    const blob = await response.blob();
+    const urlBlob = window.URL.createObjectURL(blob);
+
+    // Creamos un enlace temporal para forzar la descarga en el navegador
+    const linkTemporal = document.createElement('a');
+    linkTemporal.href = urlBlob;
+    linkTemporal.download = `Reporte_Auditoria_${selected.name.replace(/\.[^/.]+$/, '')}.xlsx`;
+    document.body.appendChild(linkTemporal);
+    linkTemporal.click();
+    
+    // Limpieza de memoria
+    document.body.removeChild(linkTemporal);
+    window.URL.revokeObjectURL(urlBlob);
+
+    status('¡Planilla procesada con éxito! El reporte Excel se ha descargado.', 'success');
     clearSelection();
   } catch (error) {
-    status(error.name === 'AbortError' ? 'La API no respondió a tiempo. No pudimos confirmar la recepción; comprueba el servidor antes de reenviar.' : error instanceof TypeError ? 'No pudimos confirmar la recepción. Comprueba la conexión y que la API esté en ejecución antes de reenviar.' : error.message, 'error');
-  } finally {
-    clearTimeout(timer);
-    busy = false;
-    $('controls').disabled = false;
-    $('submit').disabled = !selected;
-    $('submit').textContent = 'Enviar planilla ↗';
-    $('status').focus();
+    status(error.name === 'AbortError' ? 'La API no respondió a tiempo. No pudimos procesar el archivo; comprueba el servidor antes de reenviar.' : error instanceof TypeError ? 'No pudimos conectar con el servidor. Comprueba que la API esté en ejecución.' : error.message, 'error');
   }
 });
