@@ -4,3 +4,5 @@ dist/
 uploads/
 .postman/
 postman/
+.DS_Store
+uploads/

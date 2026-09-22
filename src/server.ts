@@ -3,9 +3,8 @@ import multer from "multer";
 
 const app = express();
 
-app.use(express.json());
+app.use(express.static('public'));
 
-// Configuración para recibir archivos
 // Configuración para recibir archivos
 const upload = multer({
   storage: multer.diskStorage({
