@@ -1,4 +1,4 @@
-image: node:24
+image: node:20
 
 stages:
   - build
@@ -6,5 +6,5 @@ stages:
 build_project:
   stage: build
   script:
-    - npm ci
+    - npm install
     - npm run build

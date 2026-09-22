@@ -12,7 +12,7 @@ if (!apiKey) {
 const genAI = new GoogleGenerativeAI(apiKey);
 
 const model = genAI.getGenerativeModel({
-  model: "gemini-3.1-flash-lite"
+  model: "gemini-1.5-pro" // <-- El modelo de mayor razonamiento y precisión
 });
 
 export interface MapeoSIPE {
