@@ -42,14 +42,14 @@ function renderizar() {
     const { texto, clase, icono } = estadoLabel(p.estado);
     const card = document.createElement('div');
     card.className = 'planilla-card';
-
-    const botones = [];
-    if (p.estado === 'pendiente') {
-      botones.push(`<a class="primary" href="revision.html?id=${encodeURIComponent(p.id)}">Revisar</a>`);
-    } else {
-      botones.push(`<a class="primary" href="revision.html?id=${encodeURIComponent(p.id)}">Ver</a>`);
-      botones.push(`<a class="ghost" href="/api/planillas/${encodeURIComponent(p.id)}/descargar">Descargar</a>`);
-    }
+const botones = [];
+if (p.estado === 'pendiente') {
+  botones.push(`<a class="primary" href="revision.html?id=${encodeURIComponent(p.id)}">Revisar</a>`);
+} else {
+  botones.push(`<a class="primary" href="revision.html?id=${encodeURIComponent(p.id)}">Ver</a>`);
+  botones.push(`<a class="ghost" href="/api/planillas/${encodeURIComponent(p.id)}/descargar">Descargar</a>`);
+}
+botones.push(`<button class="danger" data-eliminar="${escapeHtml(p.id)}">Eliminar</button>`);
 
     card.innerHTML = `
       <div class="planilla-icon">▤</div>

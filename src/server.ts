@@ -31,6 +31,7 @@ import {
   actualizarEmpleado,
   reemplazarErrores,
   generarId,
+  eliminarPlanilla,           // ← nuevo
   PlanillaGuardada
 } from "./service/almacen";
 
@@ -525,4 +526,34 @@ const PORT = Number(process.env.PORT) || 3000;
 
 app.listen(PORT, () => {
   console.log(`Servidor ejecutándose en http://localhost:${PORT}`);
+});
+
+// ============================================================
+// ELIMINAR PLANILLA
+// ============================================================
+
+app.delete("/api/planillas/:id", (req, res) => {
+  const id = req.params.id;
+
+  const planilla = obtenerPlanilla(id);
+  if (!planilla) {
+    return res.status(404).json({
+      exitoso: false,
+      mensaje: "Planilla no encontrada."
+    });
+  }
+
+  try {
+    eliminarPlanilla(id);
+    res.json({
+      exitoso: true,
+      mensaje: "Planilla eliminada correctamente."
+    });
+  } catch (error: any) {
+    res.status(500).json({
+      exitoso: false,
+      mensaje: "No se pudo eliminar la planilla.",
+      detalle: error?.message
+    });
+  }
 });
