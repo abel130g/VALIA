@@ -1,3 +1,7 @@
+// ============================================================
+// normalizador.ts
+// ============================================================
+
 export interface MapeoSIPE {
   tipoDocumento: string | null;
   numeroDocumento: string | null;
@@ -31,6 +35,17 @@ export interface MapeoSIPE {
   indemnizacion: string | null;
 }
 
+// ============================================================
+// ESTRUCTURAS
+// ============================================================
+
+export interface ErrorValidacion {
+  fila: number;
+  campo: string;
+  mensaje: string;
+  valor?: unknown;
+}
+
 export interface EmpleadoSIPE {
   tipoDocumento: string;
   numeroDocumento: string;
@@ -39,29 +54,101 @@ export interface EmpleadoSIPE {
   nombre: string;
   apellido: string;
 
-  sueldo: number;
-  horasExtras: number;
-  impuestoSobreRenta: number;
-  decimoTercerMes: number;
-  vacaciones: number;
-  comisiones: number;
-  bonificaciones: number;
-  combustible: number;
-  dieta: number;
-  salarioEnEspecie: number;
-  viaticos: number;
+  sueldo: number | null;
+  horasExtras: number | null;
+  impuestoSobreRenta: number | null;
+  decimoTercerMes: number | null;
+  vacaciones: number | null;
+  comisiones: number | null;
+  bonificaciones: number | null;
+  combustible: number | null;
+  dieta: number | null;
+  salarioEnEspecie: number | null;
+  viaticos: number | null;
 
-  gastoRepresentacion: number;
-  impuestoSobreRentaGastoRepresentacion: number;
-  decimoTercerMesGastoRepresentacion: number;
+  gastoRepresentacion: number | null;
+  impuestoSobreRentaGastoRepresentacion: number | null;
+  decimoTercerMesGastoRepresentacion: number | null;
 
-  primasProduccion: number;
-  dividendo: number;
-  participacionBeneficioIngresos: number;
-  gratificacionAguinaldo: number;
-  preaviso: number;
-  indemnizacion: number;
+  primasProduccion: number | null;
+  dividendo: number | null;
+  participacionBeneficioIngresos: number | null;
+  gratificacionAguinaldo: number | null;
+  preaviso: number | null;
+  indemnizacion: number | null;
 }
+
+export interface EmpleadoNormalizado {
+  id: string;
+  fila: number;
+  empleado: EmpleadoSIPE;
+}
+
+export interface EmpleadoValidado extends EmpleadoNormalizado {
+  valido: boolean;
+  errores: ErrorValidacion[];
+}
+
+// ============================================================
+// CONSTANTES
+// ============================================================
+
+/**
+ * Estos son EXACTAMENTE los tipos de documento
+ * definidos por la especificación proporcionada.
+ */
+export const TIPOS_DOCUMENTO_VALIDOS = [
+  "Cédula",
+  "Cédula de Extranjero (E)",
+  "Naturalizado (N)",
+  "Panameño en el Extranjero (PE)",
+  "Pasaporte"
+] as const;
+
+/**
+ * Campos monetarios.
+ *
+ * Todos son opcionales según la especificación,
+ * excepto sueldo.
+ */
+const CAMPOS_MONETARIOS: (keyof EmpleadoSIPE)[] = [
+  "sueldo",
+  "horasExtras",
+  "impuestoSobreRenta",
+  "decimoTercerMes",
+  "vacaciones",
+  "comisiones",
+  "bonificaciones",
+  "combustible",
+  "dieta",
+  "salarioEnEspecie",
+  "viaticos",
+  "gastoRepresentacion",
+  "impuestoSobreRentaGastoRepresentacion",
+  "decimoTercerMesGastoRepresentacion",
+  "primasProduccion",
+  "dividendo",
+  "participacionBeneficioIngresos",
+  "gratificacionAguinaldo",
+  "preaviso",
+  "indemnizacion"
+];
+
+/**
+ * Campos obligatorios según la especificación.
+ */
+const CAMPOS_OBLIGATORIOS: (keyof EmpleadoSIPE)[] = [
+  "tipoDocumento",
+  "numeroDocumento",
+  "numeroSeguroSocial",
+  "nombre",
+  "apellido",
+  "sueldo"
+];
+
+// ============================================================
+// FUNCIONES AUXILIARES
+// ============================================================
 
 function texto(valor: unknown): string {
   if (valor === null || valor === undefined) {
@@ -71,57 +158,97 @@ function texto(valor: unknown): string {
   return String(valor).trim();
 }
 
-function numero(valor: unknown): number {
+/**
+ * Convierte un valor a número.
+ *
+ * IMPORTANTE:
+ *
+ * ""      -> null
+ * null    -> null
+ * "0"     -> 0
+ * 0       -> 0
+ * "500"   -> 500
+ * "500.50" -> 500.50
+ *
+ * NO convierte automáticamente null a 0.
+ */
+function numero(valor: unknown): number | null {
   if (
     valor === null ||
     valor === undefined ||
-    valor === ""
+    texto(valor) === ""
   ) {
-    return 0;
+    return null;
   }
 
-  const limpio = String(valor)
-    .replace(/,/g, "")
+  let limpio = String(valor).trim();
+
+  /**
+   * Eliminamos símbolos monetarios comunes.
+   */
+  limpio = limpio
     .replace(/\$/g, "")
+    .replace(/,/g, "")
     .trim();
 
   const resultado = Number(limpio);
 
-  return Number.isFinite(resultado)
-    ? resultado
-    : 0;
+  if (!Number.isFinite(resultado)) {
+    return null;
+  }
+
+  return resultado;
 }
 
+/**
+ * Busca una columna por nombre.
+ */
 function obtenerValor(
   fila: unknown[],
   encabezados: unknown[],
   columna: string | null
 ): unknown {
-
   if (!columna) {
-    return "";
+    return null;
   }
 
   const indice = encabezados.findIndex(
     (encabezado) =>
       texto(encabezado).toLowerCase() ===
-      columna.trim().toLowerCase()
+      texto(columna).toLowerCase()
   );
 
   if (indice === -1) {
-    return "";
+    return null;
   }
 
   return fila[indice];
 }
 
+/**
+ * Separa un nombre completo.
+ *
+ * Ejemplo:
+ *
+ * "Juan Carlos Pérez Rodríguez"
+ *
+ * nombre:
+ * "Juan Carlos"
+ *
+ * apellido:
+ * "Pérez Rodríguez"
+ *
+ * Esto es una regla de respaldo.
+ *
+ * Si Gemini ya entrega nombre y apellido separados,
+ * esos valores tienen prioridad.
+ */
 function separarNombreCompleto(
   nombreCompleto: string
 ): {
   nombre: string;
   apellido: string;
 } {
-
   const partes = nombreCompleto
     .trim()
     .split(/\s+/)
@@ -141,30 +268,74 @@ function separarNombreCompleto(
     };
   }
 
-  /*
-   * Regla inicial:
-   *
-   * Juan Carlos Pérez Rodríguez
-   *
-   * nombre:
-   * Juan Carlos
-   *
-   * apellido:
-   * Pérez Rodríguez
-   */
+  if (partes.length === 2) {
+    return {
+      nombre: partes[0],
+      apellido: partes[1]
+    };
+  }
 
+  /**
+   * Regla de respaldo:
+   * primeras dos palabras = nombre
+   * resto = apellido
+   */
   return {
     nombre: partes.slice(0, 2).join(" "),
     apellido: partes.slice(2).join(" ")
   };
 }
 
+/**
+ * Genera un ID temporal para identificar al empleado.
+ */
+function generarIdEmpleado(
+  fila: number,
+  empleado: EmpleadoSIPE
+): string {
+  const documento =
+    empleado.numeroDocumento.trim();
+
+  if (documento) {
+    return `empleado-${documento}-${fila}`;
+  }
+
+  return `empleado-fila-${fila}`;
+}
+
+// ============================================================
+// DETECTAR ENCABEZADO
+// ============================================================
+
+export function detectarFilaEncabezado(
+  filas: unknown[][]
+): number {
+  const indice = filas.findIndex((fila) => {
+    const contenido = fila
+      .map((valor) => texto(valor))
+      .join(" ")
+      .toUpperCase();
+
+    return (
+      contenido.includes("CEDULA") ||
+      contenido.includes("CÉDULA") ||
+      contenido.includes("DOCUMENTO") ||
+      contenido.includes("NOMBRE")
+    );
+  });
+
+  return indice === -1 ? 0 : indice;
+}
+
+// ============================================================
+// NORMALIZAR EXCEL / CSV
+// ============================================================
+
 export function normalizarFilas(
   filas: unknown[][],
   mapeo: MapeoSIPE
-): EmpleadoSIPE[] {
-
-  if (!filas || filas.length === 0) {
+): EmpleadoNormalizado[] {
+  if (!filas || filas.length < 2) {
     return [];
   }
 
@@ -172,262 +343,1058 @@ export function normalizarFilas(
 
   const datos = filas.slice(1);
 
-  return datos
-    .filter((fila) =>
-      fila.some((valor) => texto(valor) !== "")
-    )
-    .map((fila) => {
+  const resultado: EmpleadoNormalizado[] = [];
 
-      let nombre = texto(
+  datos.forEach((fila, indice) => {
+    /**
+     * Ignoramos filas completamente vacías.
+     */
+    const tieneContenido = fila.some(
+      (valor) => texto(valor) !== ""
+    );
+
+    if (!tieneContenido) {
+      return;
+    }
+
+    const numeroFila = indice + 2;
+
+    // --------------------------------------------------------
+    // NOMBRE
+    // --------------------------------------------------------
+
+    let nombre = "";
+    let apellido = "";
+
+    const nombreCompleto = texto(
+      obtenerValor(
+        fila,
+        encabezados,
+        mapeo.nombreCompleto
+      )
+    );
+
+    /**
+     * Si existe nombre completo,
+     * primero intentamos separarlo.
+     */
+    if (nombreCompleto) {
+      const separado =
+        separarNombreCompleto(nombreCompleto);
+
+      nombre = separado.nombre;
+      apellido = separado.apellido;
+    }
+
+    /**
+     * Si existen columnas independientes,
+     * tienen prioridad.
+     */
+    const nombreSeparado = texto(
+      obtenerValor(
+        fila,
+        encabezados,
+        mapeo.nombre
+      )
+    );
+
+    const apellidoSeparado = texto(
+      obtenerValor(
+        fila,
+        encabezados,
+        mapeo.apellido
+      )
+    );
+
+    if (nombreSeparado) {
+      nombre = nombreSeparado;
+    }
+
+    if (apellidoSeparado) {
+      apellido = apellidoSeparado;
+    }
+
+    // --------------------------------------------------------
+    // EMPLEADO
+    // --------------------------------------------------------
+
+    const empleado: EmpleadoSIPE = {
+      tipoDocumento: texto(
         obtenerValor(
           fila,
           encabezados,
-          mapeo.nombre
+          mapeo.tipoDocumento
         )
-      );
+      ),
 
-      let apellido = texto(
+      numeroDocumento: texto(
         obtenerValor(
           fila,
           encabezados,
-          mapeo.apellido
+          mapeo.numeroDocumento
         )
-      );
+      ),
 
-      /*
-       * Si la planilla solamente tiene
-       * "NOMBRE COMPLETO", utilizamos esa columna.
-       */
+      numeroSeguroSocial: texto(
+        obtenerValor(
+          fila,
+          encabezados,
+          mapeo.numeroSeguroSocial
+        )
+      ),
 
-      if (!nombre && mapeo.nombreCompleto) {
+      nombre,
 
-        const nombreCompleto = texto(
-          obtenerValor(
-            fila,
-            encabezados,
-            mapeo.nombreCompleto
-          )
+      apellido,
+
+      sueldo: numero(
+        obtenerValor(
+          fila,
+          encabezados,
+          mapeo.sueldo
+        )
+      ),
+
+      horasExtras: numero(
+        obtenerValor(
+          fila,
+          encabezados,
+          mapeo.horasExtras
+        )
+      ),
+
+      impuestoSobreRenta: numero(
+        obtenerValor(
+          fila,
+          encabezados,
+          mapeo.impuestoSobreRenta
+        )
+      ),
+
+      decimoTercerMes: numero(
+        obtenerValor(
+          fila,
+          encabezados,
+          mapeo.decimoTercerMes
+        )
+      ),
+
+      vacaciones: numero(
+        obtenerValor(
+          fila,
+          encabezados,
+          mapeo.vacaciones
+        )
+      ),
+
+      comisiones: numero(
+        obtenerValor(
+          fila,
+          encabezados,
+          mapeo.comisiones
+        )
+      ),
+
+      bonificaciones: numero(
+        obtenerValor(
+          fila,
+          encabezados,
+          mapeo.bonificaciones
+        )
+      ),
+
+      combustible: numero(
+        obtenerValor(
+          fila,
+          encabezados,
+          mapeo.combustible
+        )
+      ),
+
+      dieta: numero(
+        obtenerValor(
+          fila,
+          encabezados,
+          mapeo.dieta
+        )
+      ),
+
+      salarioEnEspecie: numero(
+        obtenerValor(
+          fila,
+          encabezados,
+          mapeo.salarioEnEspecie
+        )
+      ),
+
+      viaticos: numero(
+        obtenerValor(
+          fila,
+          encabezados,
+          mapeo.viaticos
+        )
+      ),
+
+      gastoRepresentacion: numero(
+        obtenerValor(
+          fila,
+          encabezados,
+          mapeo.gastoRepresentacion
+        )
+      ),
+
+      impuestoSobreRentaGastoRepresentacion: numero(
+        obtenerValor(
+          fila,
+          encabezados,
+          mapeo.impuestoSobreRentaGastoRepresentacion
+        )
+      ),
+
+      decimoTercerMesGastoRepresentacion: numero(
+        obtenerValor(
+          fila,
+          encabezados,
+          mapeo.decimoTercerMesGastoRepresentacion
+        )
+      ),
+
+      primasProduccion: numero(
+        obtenerValor(
+          fila,
+          encabezados,
+          mapeo.primasProduccion
+        )
+      ),
+
+      dividendo: numero(
+        obtenerValor(
+          fila,
+          encabezados,
+          mapeo.dividendo
+        )
+      ),
+
+      participacionBeneficioIngresos: numero(
+        obtenerValor(
+          fila,
+          encabezados,
+          mapeo.participacionBeneficioIngresos
+        )
+      ),
+
+      gratificacionAguinaldo: numero(
+        obtenerValor(
+          fila,
+          encabezados,
+          mapeo.gratificacionAguinaldo
+        )
+      ),
+
+      preaviso: numero(
+        obtenerValor(
+          fila,
+          encabezados,
+          mapeo.preaviso
+        )
+      ),
+
+      indemnizacion: numero(
+        obtenerValor(
+          fila,
+          encabezados,
+          mapeo.indemnizacion
+        )
+      )
+    };
+
+    resultado.push({
+      id: generarIdEmpleado(
+        numeroFila,
+        empleado
+      ),
+      fila: numeroFila,
+      empleado
+    });
+  });
+
+  return resultado;
+}
+
+// ============================================================
+// NORMALIZAR PDF / GEMINI
+// ============================================================
+
+export function normalizarObjetosPDF(
+  objetos: any[]
+): EmpleadoNormalizado[] {
+  if (!Array.isArray(objetos)) {
+    return [];
+  }
+
+  return objetos.map((obj, indice) => {
+    const fila = indice + 1;
+
+    let nombre = texto(obj?.nombre);
+    let apellido = texto(obj?.apellido);
+
+    /**
+     * Si Gemini solamente devolvió nombreCompleto,
+     * lo separamos.
+     */
+    if (
+      (!nombre || !apellido) &&
+      texto(obj?.nombreCompleto)
+    ) {
+      const separado =
+        separarNombreCompleto(
+          texto(obj.nombreCompleto)
         );
 
-        const separado =
-          separarNombreCompleto(nombreCompleto);
-
+      if (!nombre) {
         nombre = separado.nombre;
-        apellido = separado.apellido;
       }
 
-      return {
+      if (!apellido) {
+        apellido = separado.apellido;
+      }
+    }
 
-        tipoDocumento:
-          texto(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.tipoDocumento
-            )
-          ) || "Cédula",
+    const empleado: EmpleadoSIPE = {
+      tipoDocumento:
+        texto(obj?.tipoDocumento),
 
-        numeroDocumento:
-          texto(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.numeroDocumento
-            )
-          ),
+      numeroDocumento:
+        texto(obj?.numeroDocumento),
 
-        numeroSeguroSocial:
-          texto(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.numeroSeguroSocial
-            )
-          ),
+      numeroSeguroSocial:
+        texto(obj?.numeroSeguroSocial),
 
-        nombre,
+      nombre,
 
-        apellido,
+      apellido,
 
-        sueldo:
-          numero(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.sueldo
-            )
-          ),
+      sueldo:
+        numero(obj?.sueldo),
 
-        horasExtras:
-          numero(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.horasExtras
-            )
-          ),
+      horasExtras:
+        numero(obj?.horasExtras),
 
-        impuestoSobreRenta:
-          numero(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.impuestoSobreRenta
-            )
-          ),
+      impuestoSobreRenta:
+        numero(obj?.impuestoSobreRenta),
 
-        decimoTercerMes:
-          numero(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.decimoTercerMes
-            )
-          ),
+      decimoTercerMes:
+        numero(obj?.decimoTercerMes),
 
-        vacaciones:
-          numero(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.vacaciones
-            )
-          ),
+      vacaciones:
+        numero(obj?.vacaciones),
 
-        comisiones:
-          numero(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.comisiones
-            )
-          ),
+      comisiones:
+        numero(obj?.comisiones),
 
-        bonificaciones:
-          numero(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.bonificaciones
-            )
-          ),
+      bonificaciones:
+        numero(obj?.bonificaciones),
 
-        combustible:
-          numero(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.combustible
-            )
-          ),
+      combustible:
+        numero(obj?.combustible),
 
-        dieta:
-          numero(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.dieta
-            )
-          ),
+      dieta:
+        numero(obj?.dieta),
 
-        salarioEnEspecie:
-          numero(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.salarioEnEspecie
-            )
-          ),
+      salarioEnEspecie:
+        numero(obj?.salarioEnEspecie),
 
-        viaticos:
-          numero(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.viaticos
-            )
-          ),
+      viaticos:
+        numero(obj?.viaticos),
 
-        gastoRepresentacion:
-          numero(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.gastoRepresentacion
-            )
-          ),
+      gastoRepresentacion:
+        numero(obj?.gastoRepresentacion),
 
-        impuestoSobreRentaGastoRepresentacion:
-          numero(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.impuestoSobreRentaGastoRepresentacion
-            )
-          ),
+      impuestoSobreRentaGastoRepresentacion:
+        numero(
+          obj?.impuestoSobreRentaGastoRepresentacion
+        ),
 
-        decimoTercerMesGastoRepresentacion:
-          numero(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.decimoTercerMesGastoRepresentacion
-            )
-          ),
+      decimoTercerMesGastoRepresentacion:
+        numero(
+          obj?.decimoTercerMesGastoRepresentacion
+        ),
 
-        primasProduccion:
-          numero(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.primasProduccion
-            )
-          ),
+      primasProduccion:
+        numero(obj?.primasProduccion),
 
-        dividendo:
-          numero(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.dividendo
-            )
-          ),
+      dividendo:
+        numero(obj?.dividendo),
 
-        participacionBeneficioIngresos:
-          numero(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.participacionBeneficioIngresos
-            )
-          ),
+      participacionBeneficioIngresos:
+        numero(
+          obj?.participacionBeneficioIngresos
+        ),
 
-        gratificacionAguinaldo:
-          numero(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.gratificacionAguinaldo
-            )
-          ),
+      gratificacionAguinaldo:
+        numero(obj?.gratificacionAguinaldo),
 
-        preaviso:
-          numero(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.preaviso
-            )
-          ),
+      preaviso:
+        numero(obj?.preaviso),
 
-        indemnizacion:
-          numero(
-            obtenerValor(
-              fila,
-              encabezados,
-              mapeo.indemnizacion
-            )
-          )
-      };
+      indemnizacion:
+        numero(obj?.indemnizacion)
+    };
+
+    return {
+      id: generarIdEmpleado(
+        fila,
+        empleado
+      ),
+      fila,
+      empleado
+    };
+  });
+}
+
+// ============================================================
+// VALIDACIONES
+// ============================================================
+
+/**
+ * Normaliza el nombre del tipo de documento
+ * para comparar sin problemas de mayúsculas/minúsculas.
+ */
+function normalizarTipoDocumento(
+  valor: string
+): string {
+  return valor
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+/**
+ * Valida que el tipo de documento sea exactamente
+ * uno de los permitidos.
+ */
+function validarTipoDocumento(
+  tipo: string
+): boolean {
+  const tipoNormalizado =
+    normalizarTipoDocumento(tipo);
+
+  return TIPOS_DOCUMENTO_VALIDOS.some(
+    (permitido) =>
+      normalizarTipoDocumento(permitido) ===
+      tipoNormalizado
+  );
+}
+
+/**
+ * Cuenta solamente los dígitos.
+ */
+function cantidadDigitos(
+  valor: string
+): number {
+  return (valor.match(/\d/g) || []).length;
+}
+
+/**
+ * CÉDULA NACIONAL
+ *
+ * Ejemplo:
+ * 8-123-4567
+ *
+ * Reglas:
+ * - debe tener dos guiones
+ * - solamente números en las partes
+ * - máximo 9 dígitos en total
+ * - al menos 1 dígito en cada parte
+ *
+ * Ejemplos aceptados:
+ *
+ * 8-123-4567
+ * 8-12-3456
+ * 1-1-1
+ */
+function validarCedula(
+  documento: string
+): boolean {
+  const partes = documento.split("-");
+
+  if (partes.length !== 3) {
+    return false;
+  }
+
+  if (
+    !partes.every(
+      (parte) => /^\d+$/.test(parte)
+    )
+  ) {
+    return false;
+  }
+
+  const totalDigitos =
+    cantidadDigitos(documento);
+
+  if (
+    totalDigitos < 1 ||
+    totalDigitos > 9
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * CÉDULA DE EXTRANJERO
+ *
+ * Ejemplo:
+ * E-8-12345
+ *
+ * Se exige:
+ * E + guion + números + guion + números.
+ */
+function validarCedulaExtranjero(
+  documento: string
+): boolean {
+  return /^E-\d+-\d+$/.test(
+    documento.toUpperCase()
+  );
+}
+
+/**
+ * NATURALIZADO
+ *
+ * Ejemplo:
+ * N-8-123-456
+ */
+function validarNaturalizado(
+  documento: string
+): boolean {
+  return /^N-\d+-\d+-\d+$/.test(
+    documento.toUpperCase()
+  );
+}
+
+/**
+ * PANAMEÑO EN EL EXTRANJERO
+ *
+ * Ejemplo:
+ * PE-5-614
+ */
+function validarPanamenoExtranjero(
+  documento: string
+): boolean {
+  return /^PE-\d+-\d+$/.test(
+    documento.toUpperCase()
+  );
+}
+
+/**
+ * Valida el documento dependiendo del tipo.
+ */
+function validarFormatoDocumento(
+  tipo: string,
+  documento: string
+): boolean {
+  const tipoNormalizado =
+    normalizarTipoDocumento(tipo);
+
+  switch (tipoNormalizado) {
+    case "cedula":
+      return validarCedula(documento);
+
+    case "cedula de extranjero (e)":
+      return validarCedulaExtranjero(
+        documento
+      );
+
+    case "naturalizado (n)":
+      return validarNaturalizado(
+        documento
+      );
+
+    case "panameno en el extranjero (pe)":
+      return validarPanamenoExtranjero(
+        documento
+      );
+
+    case "pasaporte":
+      /**
+       * La especificación proporcionada no
+       * establece un patrón concreto para
+       * pasaporte.
+       *
+       * Por eso no inventamos uno.
+       *
+       * Se valida que no esté vacío.
+       */
+      return documento.trim().length > 0;
+
+    default:
+      return false;
+  }
+}
+
+/**
+ * Solo letras y espacios.
+ *
+ * Permite:
+ * - letras normales
+ * - tildes
+ * - Ñ
+ * - Ü
+ */
+function validarTextoPersona(
+  valor: string
+): boolean {
+  return /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ\s]+$/.test(
+    valor
+  );
+}
+
+/**
+ * Valida un trabajador.
+ *
+ * AHORA ES EXPORTADA
+ * para que el server.ts pueda usarla
+ * al revalidar un empleado editado.
+ */
+export function validarEmpleado(
+  empleado: EmpleadoSIPE,
+  numeroFila: number
+): ErrorValidacion[] {
+  const errores: ErrorValidacion[] = [];
+
+  // ==========================================================
+  // CAMPOS OBLIGATORIOS
+  // ==========================================================
+
+  if (!empleado.tipoDocumento) {
+    errores.push({
+      fila: numeroFila,
+      campo: "tipoDocumento",
+      mensaje: "Falta el tipo de documento.",
+      valor: empleado.tipoDocumento
     });
+  } else if (
+    !validarTipoDocumento(
+      empleado.tipoDocumento
+    )
+  ) {
+    errores.push({
+      fila: numeroFila,
+      campo: "tipoDocumento",
+      mensaje:
+        "El tipo de documento no es válido. Debe ser Cédula, Cédula de Extranjero (E), Naturalizado (N), Panameño en el Extranjero (PE) o Pasaporte.",
+      valor: empleado.tipoDocumento
+    });
+  }
+
+  // ==========================================================
+
+  if (!empleado.numeroDocumento) {
+    errores.push({
+      fila: numeroFila,
+      campo: "numeroDocumento",
+      mensaje: "Falta el número de documento.",
+      valor: empleado.numeroDocumento
+    });
+  } else if (
+    empleado.tipoDocumento &&
+    validarTipoDocumento(
+      empleado.tipoDocumento
+    ) &&
+    !validarFormatoDocumento(
+      empleado.tipoDocumento,
+      empleado.numeroDocumento
+    )
+  ) {
+    errores.push({
+      fila: numeroFila,
+      campo: "numeroDocumento",
+      mensaje:
+        "El número de documento no cumple con el formato permitido para el tipo de documento seleccionado.",
+      valor: empleado.numeroDocumento
+    });
+  }
+
+  // ==========================================================
+
+  if (!empleado.numeroSeguroSocial) {
+    errores.push({
+      fila: numeroFila,
+      campo: "numeroSeguroSocial",
+      mensaje: "Falta el número de seguro social.",
+      valor: empleado.numeroSeguroSocial
+    });
+  } else if (
+    !/^\d{8,10}$/.test(
+      empleado.numeroSeguroSocial
+    )
+  ) {
+    errores.push({
+      fila: numeroFila,
+      campo: "numeroSeguroSocial",
+      mensaje:
+        "El número de seguro social debe contener entre 8 y 10 dígitos numéricos, sin guiones.",
+      valor: empleado.numeroSeguroSocial
+    });
+  }
+
+  // ==========================================================
+
+  if (!empleado.nombre) {
+    errores.push({
+      fila: numeroFila,
+      campo: "nombre",
+      mensaje: "Falta el nombre.",
+      valor: empleado.nombre
+    });
+  } else if (
+    !validarTextoPersona(
+      empleado.nombre
+    )
+  ) {
+    errores.push({
+      fila: numeroFila,
+      campo: "nombre",
+      mensaje:
+        "El nombre solo puede contener letras y espacios.",
+      valor: empleado.nombre
+    });
+  }
+
+  // ==========================================================
+
+  if (!empleado.apellido) {
+    errores.push({
+      fila: numeroFila,
+      campo: "apellido",
+      mensaje: "Falta el apellido.",
+      valor: empleado.apellido
+    });
+  } else if (
+    !validarTextoPersona(
+      empleado.apellido
+    )
+  ) {
+    errores.push({
+      fila: numeroFila,
+      campo: "apellido",
+      mensaje:
+        "El apellido solo puede contener letras y espacios.",
+      valor: empleado.apellido
+    });
+  }
+
+  // ==========================================================
+  // SUELDO
+  // ==========================================================
+
+  if (empleado.sueldo === null) {
+    errores.push({
+      fila: numeroFila,
+      campo: "sueldo",
+      mensaje: "Falta el sueldo.",
+      valor: empleado.sueldo
+    });
+  } else if (
+    typeof empleado.sueldo !== "number" ||
+    !Number.isFinite(
+      empleado.sueldo
+    )
+  ) {
+    errores.push({
+      fila: numeroFila,
+      campo: "sueldo",
+      mensaje: "El sueldo debe ser un número.",
+      valor: empleado.sueldo
+    });
+  } else if (
+    empleado.sueldo <= 0
+  ) {
+    errores.push({
+      fila: numeroFila,
+      campo: "sueldo",
+      mensaje: "El sueldo debe ser mayor que 0.",
+      valor: empleado.sueldo
+    });
+  }
+
+  // ==========================================================
+  // RESTO DE CAMPOS MONETARIOS
+  // ==========================================================
+
+  for (
+    const campo of CAMPOS_MONETARIOS
+  ) {
+    /**
+     * Ya validamos sueldo arriba.
+     */
+    if (campo === "sueldo") {
+      continue;
+    }
+
+    const valor =
+      empleado[campo];
+
+    /**
+     * IMPORTANTE:
+     *
+     * null está permitido porque el campo
+     * es opcional.
+     */
+    if (valor === null) {
+      continue;
+    }
+
+    /**
+     * El valor debe ser numérico.
+     */
+    if (
+      typeof valor !== "number" ||
+      !Number.isFinite(valor)
+    ) {
+      errores.push({
+        fila: numeroFila,
+        campo,
+        mensaje:
+          `El campo "${campo}" debe contener un valor numérico.`,
+        valor
+      });
+
+      continue;
+    }
+
+    /**
+     * Los montos no pueden ser negativos.
+     */
+    if (valor < 0) {
+      errores.push({
+        fila: numeroFila,
+        campo,
+        mensaje:
+          `El campo "${campo}" no puede ser negativo.`,
+        valor
+      });
+    }
+  }
+
+  return errores;
+}
+
+// ============================================================
+// VALIDAR TODOS LOS EMPLEADOS
+// ============================================================
+
+export function validarEmpleados(
+  normalizados: EmpleadoNormalizado[]
+): EmpleadoValidado[] {
+  const documentosVistos =
+    new Map<string, number>();
+
+  const resultado: EmpleadoValidado[] = [];
+
+  for (
+    const normalizado of normalizados
+  ) {
+    const errores =
+      validarEmpleado(
+        normalizado.empleado,
+        normalizado.fila
+      );
+
+    // ========================================================
+    // DUPLICADOS
+    // ========================================================
+
+    const documento =
+      normalizado.empleado.numeroDocumento
+        .trim()
+        .toUpperCase();
+
+    if (documento) {
+      const filaAnterior =
+        documentosVistos.get(
+          documento
+        );
+
+      if (
+        filaAnterior !== undefined
+      ) {
+        errores.push({
+          fila: normalizado.fila,
+          campo: "numeroDocumento",
+          mensaje:
+            `El número de documento está duplicado. También aparece en la fila ${filaAnterior}.`,
+          valor:
+            normalizado.empleado
+              .numeroDocumento
+        });
+      } else {
+        documentosVistos.set(
+          documento,
+          normalizado.fila
+        );
+      }
+    }
+
+    resultado.push({
+      id:
+        normalizado.id,
+
+      fila:
+        normalizado.fila,
+
+      empleado:
+        normalizado.empleado,
+
+      valido:
+        errores.length === 0,
+
+      errores
+    });
+  }
+
+  return resultado;
+}
+
+// ============================================================
+// UTILIDADES PARA EL FRONTEND
+// ============================================================
+
+export function contarResultados(
+  empleados: EmpleadoValidado[]
+) {
+  const total =
+    empleados.length;
+
+  const validos =
+    empleados.filter(
+      (empleado) =>
+        empleado.valido
+    ).length;
+
+  const conErrores =
+    empleados.filter(
+      (empleado) =>
+        !empleado.valido
+    ).length;
+
+  return {
+    total,
+    validos,
+    conErrores
+  };
+}
+
+// ============================================================
+// DETECCIÓN DE NOMBRE DE EMPRESA
+// ============================================================
+
+/**
+ * Toma las filas previas al encabezado y busca un nombre
+ * de empresa plausible.
+ */
+export function detectarNombreEmpresa(
+  filas: unknown[][],
+  indiceEncabezado: number
+): string {
+  const previas = filas.slice(0, indiceEncabezado);
+
+  for (const fila of previas) {
+    for (const celda of fila) {
+      const valor = texto(celda);
+
+      // Ignoramos celdas cortas, numéricas o que parezcan fechas
+      if (valor.length < 3) continue;
+      if (/^\d+$/.test(valor)) continue;
+      if (/^\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}$/.test(valor)) continue;
+
+      // Normalizamos: mayúsculas, sin tildes, espacios→_
+      const limpio = valor
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "")
+        .slice(0, 40);
+
+      if (limpio.length >= 3) {
+        return limpio;
+      }
+    }
+  }
+
+  return "SIN_EMPRESA";
+}
+
+// ============================================================
+// DETECCIÓN DE PERÍODO (AÑO-MES)
+// ============================================================
+
+const MESES_ES: Record<string, string> = {
+  enero: "01", febrero: "02", marzo: "03", abril: "04",
+  mayo: "05", junio: "06", julio: "07", agosto: "08",
+  septiembre: "09", setiembre: "09", octubre: "10",
+  noviembre: "11", diciembre: "12"
+};
+
+/**
+ * Busca un período en las filas previas al encabezado.
+ * Devuelve "YYYY-MM".
+ */
+export function detectarPeriodo(
+  filas: unknown[][],
+  indiceEncabezado: number
+): string {
+  const previas = filas.slice(0, indiceEncabezado);
+
+  for (const fila of previas) {
+    for (const celda of fila) {
+      const valor = texto(celda).toLowerCase();
+      if (!valor) continue;
+
+      // 2026-03
+      let m = valor.match(/\b(20\d{2})[-/](\d{1,2})\b/);
+      if (m) {
+        return `${m[1]}-${String(m[2]).padStart(2, "0")}`;
+      }
+
+      // 03/2026
+      m = valor.match(/\b(\d{1,2})[-/](20\d{2})\b/);
+      if (m) {
+        return `${m[2]}-${String(m[1]).padStart(2, "0")}`;
+      }
+
+      // marzo 2026 / MARZO-2026
+      for (const [nombre, num] of Object.entries(MESES_ES)) {
+        const regex = new RegExp(
+          `${nombre}[\\s\\-_/]*(20\\d{2})`,
+          "i"
+        );
+        const mm = valor.match(regex);
+        if (mm) {
+          return `${mm[1]}-${num}`;
+        }
+      }
+    }
+  }
+
+  // Fallback: mes/año actual
+  const hoy = new Date();
+  const yyyy = hoy.getFullYear();
+  const mm = String(hoy.getMonth() + 1).padStart(2, "0");
+  return `${yyyy}-${mm}`;
+}
+
+// ============================================================
+// VALIDAR UN SOLO EMPLEADO (para revalidación al editar)
+// ============================================================
+
+export function validarUnEmpleado(
+  empleado: EmpleadoSIPE,
+  fila: number
+): ErrorValidacion[] {
+  return validarEmpleado(empleado, fila);
 }

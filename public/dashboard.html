@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Planillas procesadas · VALIA</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="dashboard.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+  <a class="brand-logo" href="./" aria-label="VALIA, inicio">
+    <img
+      src="assets/valia2.png"
+      alt="VALIA — Validación Inteligente Automatizada"
+    />
+  </a>
+
+  <nav class="sidebar-nav" aria-label="Navegación principal">
+    <div class="nav-label">Espacio de trabajo</div>
+
+    <a class="nav-item active" href="./" aria-current="page">
+      <span class="nav-icon" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="17 8 12 3 7 8" />
+          <line x1="12" y1="3" x2="12" y2="15" />
+        </svg>
+      </span>
+      Cargar planilla
+    </a>
+
+    <a class="nav-item" href="dashboard.html">
+      <span class="nav-icon" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7" height="7" rx="1" />
+          <rect x="14" y="3" width="7" height="7" rx="1" />
+          <rect x="3" y="14" width="7" height="7" rx="1" />
+          <rect x="14" y="14" width="7" height="7" rx="1" />
+        </svg>
+      </span>
+      Planillas procesadas
+    </a>
+  </nav>
+
+  <div class="sidebar-bottom">
+    <span class="small-rule"></span>
+    <p>Claridad en cada archivo.<br />Confianza en cada paso.</p>
+    <small>VALIA · Recepción de planillas</small>
+  </div>
+</aside>
+
+  <div class="workspace">
+    <header>
+      <span>Planillas <span class="slash">/</span> <strong>Historial</strong></span>
+      <a class="version" href="./">← Volver a cargar</a>
+    </header>
+
+    <main>
+      <div class="eyebrow">HISTORIAL DE PLANILLAS</div>
+      <h1>Planillas<br />procesadas<span>.</span></h1>
+      <p class="intro">Consulta, corrige y descarga las planillas registradas.</p>
+
+      <div class="filters">
+        <button class="filter active" data-filter="todas">Todas</button>
+        <button class="filter" data-filter="pendiente">Pendientes</button>
+        <button class="filter" data-filter="corregida">Corregidas</button>
+        <button class="filter" data-filter="completada">Completadas</button>
+        <input type="search" id="search" placeholder="Buscar por archivo o empresa…" />
+      </div>
+
+      <div id="list" class="planilla-list"></div>
+      <div id="empty" class="empty" hidden>No hay planillas registradas todavía.</div>
+    </main>
+  </div>
+</body>
+</html>

@@ -1,4 +1,3 @@
-
 import "dotenv/config";
 import { readFile } from "node:fs/promises";
 import { writeFile } from "node:fs/promises";
@@ -226,7 +225,7 @@ async function main() {
     "\n[4] Normalizando empleados..."
   );
 
-  const empleados =
+  const normalizados =
     normalizarFilas(
       tabla,
       mapeo
@@ -238,11 +237,14 @@ async function main() {
 
   console.log(
     JSON.stringify(
-      empleados,
+      normalizados,
       null,
       2
     )
   );
+
+  const empleados =
+    normalizados.map((n) => n.empleado);
 
   // =========================================
   // GENERAR EXCEL
