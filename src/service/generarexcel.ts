@@ -3,6 +3,7 @@ import * as path from "path";
 import * as XLSX from "xlsx";
 
 import { EmpleadoSIPE } from "./normalizador";
+import { VerificacionCalculo } from "./calculosCSS";
 
 // ============================================================
 // CONVERTIR null → 0
@@ -17,7 +18,8 @@ function valorNumerico(valor: number | null): number {
 // ============================================================
 
 export function generarExcelSIPE(
-  empleados: EmpleadoSIPE[]
+  empleados: EmpleadoSIPE[],
+  verificaciones?: VerificacionCalculo[]
 ): Buffer {
   const filas = empleados.map((empleado) => ({
     "Tipo de Documento": empleado.tipoDocumento,
@@ -61,10 +63,53 @@ export function generarExcelSIPE(
     "Planilla SIPE"
   );
 
+  // La hoja "Planilla SIPE" se deja EXACTAMENTE igual (es la que
+  // se carga en SIPE). El resultado de la verificación de cuotas
+  // va en una hoja aparte para no alterar ese formato.
+  if (verificaciones && verificaciones.length > 0) {
+    XLSX.utils.book_append_sheet(
+      workbook,
+      hojaValidacionCSS(empleados, verificaciones),
+      "Validación CSS"
+    );
+  }
+
   return XLSX.write(workbook, {
     type: "buffer",
     bookType: "xlsx"
   });
+}
+
+// ============================================================
+// HOJA DE VALIDACIÓN CSS
+// ============================================================
+
+function hojaValidacionCSS(
+  empleados: EmpleadoSIPE[],
+  verificaciones: VerificacionCalculo[]
+): XLSX.WorkSheet {
+  const filas = verificaciones.map((v, i) => {
+    const empleado = empleados[i];
+    const ss = v.conceptos.find((c) => c.concepto === "seguroSocial");
+    const se = v.conceptos.find((c) => c.concepto === "seguroEducativo");
+
+    return {
+      "Fila": v.fila,
+      "Número de Documento": empleado?.numeroDocumento ?? "",
+      "Nombre": `${empleado?.nombre ?? ""} ${empleado?.apellido ?? ""}`.trim(),
+      "Base Cotizable": v.baseCotizable,
+      "S.S. Declarado": ss?.declarado ?? null,
+      "S.S. Calculado (9.75%)": ss?.calculado ?? null,
+      "S.S. Diferencia": ss?.diferencia ?? null,
+      "S.E. Declarado": se?.declarado ?? null,
+      "S.E. Calculado (1.25%)": se?.calculado ?? null,
+      "S.E. Diferencia": se?.diferencia ?? null,
+      "Estado": v.estado,
+      "Detalle": v.mensajes.join(" ")
+    };
+  });
+
+  return XLSX.utils.json_to_sheet(filas);
 }
 
 // ============================================================

@@ -1,21 +1,13 @@
 import express from "express";
 import multer from "multer";
 
-import { extraerInformacion } from "./service/extractor";
+import { procesarArchivo } from "./service/planillaService";
+import { ErrorProcesamiento } from "./service/errores";
+import { ErrorGemini } from "./service/geminiMapper";
+import { verificarPlanilla } from "./service/calculosCSS";
 
 import {
-  mapearColumnasConGemini,
-  extraerPDFConGemini
-} from "./service/geminiMapper";
-
-import {
-  detectarFilaEncabezado,
-  normalizarFilas,
-  normalizarObjetosPDF,
   validarEmpleados,
-  validarUnEmpleado,
-  detectarNombreEmpresa,
-  detectarPeriodo,
   EmpleadoNormalizado,
   EmpleadoSIPE,
   EmpleadoValidado,
@@ -30,8 +22,9 @@ import {
   listarPlanillas,
   actualizarEmpleado,
   reemplazarErrores,
+  actualizarVerificacionCSS,
   generarId,
-  eliminarPlanilla,           // ← nuevo
+  eliminarPlanilla,
   PlanillaGuardada
 } from "./service/almacen";
 
@@ -39,6 +32,58 @@ const app = express();
 
 app.use(express.json());
 app.use(express.static("public"));
+
+// ============================================================
+// RESPUESTA DE ERROR UNIFICADA
+// ============================================================
+//
+// Nunca se envía al cliente el mensaje interno de la excepción
+// (puede revelar rutas, el modelo de IA o URLs de Google). El
+// detalle completo queda en el log del servidor.
+
+function responderError(res: express.Response, error: unknown) {
+  if (error instanceof ErrorProcesamiento) {
+    return res.status(error.httpStatus).json({
+      exitoso: false,
+      codigo: error.codigo,
+      mensaje: error.message,
+      ...(error.codigo === "NO_ES_PLANILLA" ? { errores: error.detalles } : {})
+    });
+  }
+
+  if (error instanceof ErrorGemini) {
+    console.error(`[Gemini] ${error.codigo}: ${error.detalleInterno ?? error.message}`);
+
+    if (error.reintentable) res.setHeader("Retry-After", "60");
+
+    return res.status(error.httpStatus).json({
+      exitoso: false,
+      codigo: error.codigo,
+      mensaje: error.message
+    });
+  }
+
+  console.error("Error procesando planilla:", error);
+
+  return res.status(500).json({
+    exitoso: false,
+    codigo: "ERROR_INTERNO",
+    mensaje: "Error interno procesando el archivo."
+  });
+}
+
+/** Recalcula las cuotas obreras de una planilla guardada. */
+function recalcularCSS(planilla: PlanillaGuardada) {
+  const resumen = verificarPlanilla(
+    planilla.empleados,
+    planilla.declarados ?? [],
+    planilla.filas
+  );
+
+  actualizarVerificacionCSS(planilla.id, resumen.verificaciones, resumen.totalAnomalias);
+
+  return resumen;
+}
 
 // ============================================================
 // MULTER
@@ -97,100 +142,19 @@ app.post("/api/planillas", (req, res) => {
     }
 
     try {
-      const resultadoExtraccion = await extraerInformacion(
+      // =============================================
+      // 1-2. RECEPCIÓN + ENRUTAMIENTO POR FORMATO
+      //      (PDF → Gemini · XLSX/XLS/CSV → SheetJS)
+      // =============================================
+      const estandar = await procesarArchivo(
         req.file.buffer,
         req.file.originalname
       );
 
-      let normalizados: EmpleadoNormalizado[] = [];
-      let nombreEmpresa = "SIN_EMPRESA";
-      let periodo = (() => {
-        const hoy = new Date();
-        return `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`;
-      })();
-
-      // ---------------------------------------------
-      // EXCEL / CSV
-      // ---------------------------------------------
-      if (
-        resultadoExtraccion.tipo === "excel" &&
-        resultadoExtraccion.hojas?.[0]?.filas
-      ) {
-        const filasHoja = resultadoExtraccion.hojas[0].filas;
-        const indiceEncabezado = detectarFilaEncabezado(filasHoja);
-
-        // Detectar empresa y período
-        nombreEmpresa = detectarNombreEmpresa(filasHoja, indiceEncabezado);
-        periodo = detectarPeriodo(filasHoja, indiceEncabezado);
-
-        const tabla = filasHoja.slice(indiceEncabezado);
-        if (!tabla.length) {
-          return res.status(422).json({
-            exitoso: false,
-            mensaje: "No se encontró información tabular en el archivo."
-          });
-        }
-
-        const encabezados = (tabla[0] || []).map((v) =>
-          String(v ?? "").trim()
-        );
-
-        if (encabezados.filter((e) => e.length > 0).length === 0) {
-          return res.status(422).json({
-            exitoso: false,
-            mensaje: "No se pudieron identificar encabezados en el archivo."
-          });
-        }
-
-        const mapeo = await mapearColumnasConGemini(encabezados);
-        normalizados = normalizarFilas(tabla, mapeo);
-      }
-
-      // ---------------------------------------------
-      // PDF
-      // ---------------------------------------------
-      else if (
-        resultadoExtraccion.tipo === "pdf" &&
-        resultadoExtraccion.texto
-      ) {
-        const resultadoPDF = await extraerPDFConGemini(
-          resultadoExtraccion.buffer!
-        );
-
-        if (!resultadoPDF.esPlanilla) {
-          return res.status(422).json({
-            exitoso: false,
-            mensaje: "El documento no corresponde a una planilla laboral.",
-            errores: resultadoPDF.errores
-          });
-        }
-
-        normalizados = normalizarObjetosPDF(
-          resultadoPDF.trabajadores
-        );
-      }
-
-      // ---------------------------------------------
-      // NO RECONOCIDO
-      // ---------------------------------------------
-      else {
-        return res.status(422).json({
-          exitoso: false,
-          mensaje: "No se pudo extraer contenido válido del archivo."
-        });
-      }
-
-      if (normalizados.length === 0) {
-        return res.status(422).json({
-          exitoso: false,
-          mensaje: "No se identificó ningún empleado en el archivo."
-        });
-      }
-
       // =============================================
-      // VALIDAR
+      // 3a. VALIDACIÓN DE FORMATO (cédula, NSS, obligatorios…)
       // =============================================
-      const validados: EmpleadoValidado[] = validarEmpleados(normalizados);
+      const validados: EmpleadoValidado[] = validarEmpleados(estandar.empleados);
 
       const todosLosErrores: ErrorValidacion[] = validados.flatMap(
         (v) => v.errores
@@ -200,14 +164,20 @@ app.post("/api/planillas", (req, res) => {
       const filas: number[] = validados.map((v) => v.fila);
 
       // =============================================
+      // 3b. VERIFICACIÓN DE CÁLCULOS (S.S. 9.75 % · S.E. 1.25 %)
+      //     Misma función para cualquier formato de origen.
+      // =============================================
+      const resumenCSS = verificarPlanilla(empleados, estandar.declarados, filas);
+
+      // =============================================
       // GUARDAR EN ALMACÉN
       // =============================================
-      const id = generarId(nombreEmpresa, periodo);
+      const id = generarId(estandar.nombreEmpresa, estandar.periodo);
 
       const planilla: PlanillaGuardada = {
         id,
-        nombreEmpresa,
-        periodo,
+        nombreEmpresa: estandar.nombreEmpresa,
+        periodo: estandar.periodo,
         nombreArchivo: req.file.originalname,
         fechaCarga: new Date().toISOString(),
         estado: todosLosErrores.length === 0 ? "completada" : "pendiente",
@@ -215,18 +185,31 @@ app.post("/api/planillas", (req, res) => {
         totalErrores: todosLosErrores.length,
         empleados,
         filas,
-        errores: todosLosErrores
+        errores: todosLosErrores,
+        formato: estandar.formato,
+        declarados: estandar.declarados,
+        verificacionCSS: resumenCSS.verificaciones,
+        totalAnomalias: resumenCSS.totalAnomalias,
+        camposInferidos: estandar.camposInferidos
       };
 
       guardarPlanilla(planilla);
 
+      if (estandar.camposInferidos.length > 0) {
+        console.log(
+          `[VALIA] ${id}: ${estandar.camposInferidos.length} campos completados por el sistema.`
+        );
+      }
+
       // =============================================
-      // RESPUESTA
+      // 4. RESPUESTA
       // =============================================
 
-      // SIN ERRORES → descarga inmediata
+      // SIN ERRORES DE FORMATO → descarga inmediata del Excel.
+      // Las anomalías de cálculo NO bloquean: van marcadas en la
+      // hoja "Validación CSS" y se informan en X-Anomalias.
       if (todosLosErrores.length === 0) {
-        const bufferExcel = generarExcelSIPE(empleados);
+        const bufferExcel = generarExcelSIPE(empleados, resumenCSS.verificaciones);
 
         const nombreBase = req.file.originalname.replace(/\.[^/.]+$/, "");
         const nombreSeguro = nombreBase.replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -241,10 +224,12 @@ app.post("/api/planillas", (req, res) => {
         );
         res.setHeader("X-Planilla-Id", id);
         res.setHeader("X-Empleados", String(empleados.length));
-        res.setHeader("X-Advertencias", "0");
+        res.setHeader("X-Advertencias", String(resumenCSS.totalAnomalias));
+        res.setHeader("X-Anomalias", String(resumenCSS.totalAnomalias));
+        res.setHeader("X-Campos-Inferidos", String(estandar.camposInferidos.length));
         res.setHeader(
           "Access-Control-Expose-Headers",
-          "Content-Disposition, X-Planilla-Id, X-Empleados, X-Advertencias"
+          "Content-Disposition, X-Planilla-Id, X-Empleados, X-Advertencias, X-Anomalias, X-Campos-Inferidos"
         );
 
         return res.status(200).send(bufferExcel);
@@ -257,17 +242,13 @@ app.post("/api/planillas", (req, res) => {
         id,
         mensaje: `La planilla tiene ${todosLosErrores.length} errores que deben corregirse antes de descargar.`,
         totalEmpleados: empleados.length,
-        totalErrores: todosLosErrores.length
+        totalErrores: todosLosErrores.length,
+        totalAnomalias: resumenCSS.totalAnomalias,
+        totalCamposInferidos: estandar.camposInferidos.length
       });
 
-    } catch (error: any) {
-      console.error("Error procesando planilla:", error);
-
-      return res.status(500).json({
-        exitoso: false,
-        mensaje: "Error interno procesando el archivo.",
-        detalle: error?.message || "Error desconocido"
-      });
+    } catch (error) {
+      return responderError(res, error);
     }
   });
 });
@@ -286,15 +267,16 @@ app.get("/api/planillas", (req, res) => {
       fechaCarga: p.fechaCarga,
       estado: p.estado,
       totalEmpleados: p.totalEmpleados,
-      totalErrores: p.totalErrores
+      totalErrores: p.totalErrores,
+      totalAnomalias: p.totalAnomalias ?? 0
     }));
 
     res.json({ exitoso: true, planillas });
   } catch (error: any) {
+    console.error("Error listando planillas:", error);
     res.status(500).json({
       exitoso: false,
-      mensaje: "Error listando planillas.",
-      detalle: error?.message
+      mensaje: "Error listando planillas."
     });
   }
 });
@@ -399,12 +381,17 @@ app.patch(
 
     reemplazarErrores(id, errores, nuevoEstado);
 
+    // Si se corrigió un monto (p. ej. el sueldo), las cuotas
+    // esperadas cambian: se vuelven a verificar.
+    const resumenCSS = recalcularCSS(obtenerPlanilla(id)!);
+
     const final = obtenerPlanilla(id)!;
 
     res.json({
       exitoso: true,
       planilla: final,
-      totalErrores: errores.length
+      totalErrores: errores.length,
+      totalAnomalias: resumenCSS.totalAnomalias
     });
   }
 );
@@ -448,6 +435,7 @@ app.post("/api/planillas/:id/marcar-corregida", (req, res) => {
   }
 
   reemplazarErrores(id, [], "corregida");
+  recalcularCSS(obtenerPlanilla(id)!);
 
   const final = obtenerPlanilla(id)!;
 
@@ -477,7 +465,13 @@ app.get("/api/planillas/:id/descargar", (req, res) => {
     });
   }
 
-  const buffer = generarExcelSIPE(planilla.empleados);
+  // Las planillas guardadas antes de la verificación CSS no
+  // tienen montos declarados: se descargan sin esa hoja.
+  const verificaciones = planilla.declarados
+    ? recalcularCSS(planilla).verificaciones
+    : undefined;
+
+  const buffer = generarExcelSIPE(planilla.empleados, verificaciones);
 
   const nombreBase = planilla.nombreArchivo.replace(/\.[^/.]+$/, "");
   const nombreSeguro = nombreBase.replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -512,8 +506,7 @@ app.use(
 
     res.status(500).json({
       exitoso: false,
-      mensaje: "Ocurrió un error interno en el servidor.",
-      detalle: err?.message || "Error desconocido"
+      mensaje: "Ocurrió un error interno en el servidor."
     });
   }
 );
@@ -539,10 +532,10 @@ app.delete("/api/planillas/:id", (req, res) => {
       mensaje: "Planilla eliminada correctamente."
     });
   } catch (error: any) {
+    console.error("Error eliminando planilla:", error);
     res.status(500).json({
       exitoso: false,
-      mensaje: "No se pudo eliminar la planilla.",
-      detalle: error?.message
+      mensaje: "No se pudo eliminar la planilla."
     });
   }
 });

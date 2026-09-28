@@ -1311,6 +1311,10 @@ export function detectarNombreEmpresa(
       if (/^\d+$/.test(valor)) continue;
       if (/^\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}$/.test(valor)) continue;
 
+      // Ignoramos etiquetas ("RAZON SOCIAL / EMPLEADOR:"): el valor
+      // real está en la celda siguiente de la misma fila.
+      if (valor.endsWith(":")) continue;
+
       // Normalizamos: mayúsculas, sin tildes, espacios→_
       const limpio = valor
         .normalize("NFD")

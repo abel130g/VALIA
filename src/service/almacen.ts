@@ -6,6 +6,11 @@ import {
   ErrorValidacion
 } from "./normalizador";
 
+import {
+  MontosDeclarados,
+  VerificacionCalculo
+} from "./calculosCSS";
+
 // ============================================================
 // TIPOS
 // ============================================================
@@ -27,6 +32,19 @@ export interface PlanillaGuardada {
   empleados: EmpleadoSIPE[];
   filas: number[];              // fila original de cada empleado (paralelo a empleados)
   errores: ErrorValidacion[];   // errores con fila+campo
+
+  // --- Verificación de cuotas (opcionales: las planillas
+  //     guardadas antes de este cambio no los tienen) ---
+  formato?: string;                          // pdf | xlsx | xls | csv
+  declarados?: MontosDeclarados[];           // paralelo a empleados
+  verificacionCSS?: VerificacionCalculo[];   // paralelo a empleados
+  totalAnomalias?: number;
+  camposInferidos?: {                        // datos que completó VALIA
+    fila: number;
+    campo: string;
+    valor: string;
+    motivo: string;
+  }[];
 }
 
 const CARPETA = path.join(process.cwd(), "uploads");
@@ -181,6 +199,25 @@ export function reemplazarErrores(
   planilla.errores = errores;
   planilla.totalErrores = errores.length;
   planilla.estado = estado;
+
+  guardarPlanilla(planilla);
+  return planilla;
+}
+
+// ============================================================
+// ACTUALIZAR VERIFICACIÓN CSS (tras recalcular)
+// ============================================================
+
+export function actualizarVerificacionCSS(
+  id: string,
+  verificaciones: VerificacionCalculo[],
+  totalAnomalias: number
+): PlanillaGuardada | null {
+  const planilla = obtenerPlanilla(id);
+  if (!planilla) return null;
+
+  planilla.verificacionCSS = verificaciones;
+  planilla.totalAnomalias = totalAnomalias;
 
   guardarPlanilla(planilla);
   return planilla;
