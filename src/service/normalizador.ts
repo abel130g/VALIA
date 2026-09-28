@@ -54,28 +54,28 @@ export interface EmpleadoSIPE {
   nombre: string;
   apellido: string;
 
-  sueldo: number | null;
-  horasExtras: number | null;
-  impuestoSobreRenta: number | null;
-  decimoTercerMes: number | null;
-  vacaciones: number | null;
-  comisiones: number | null;
-  bonificaciones: number | null;
-  combustible: number | null;
-  dieta: number | null;
-  salarioEnEspecie: number | null;
-  viaticos: number | null;
+  sueldo: number | string | null;
+  horasExtras: number | string | null;
+  impuestoSobreRenta: number | string | null;
+  decimoTercerMes: number | string | null;
+  vacaciones: number | string | null;
+  comisiones: number | string | null;
+  bonificaciones: number | string | null;
+  combustible: number | string | null;
+  dieta: number | string | null;
+  salarioEnEspecie: number | string | null;
+  viaticos: number | string | null;
 
-  gastoRepresentacion: number | null;
-  impuestoSobreRentaGastoRepresentacion: number | null;
-  decimoTercerMesGastoRepresentacion: number | null;
+  gastoRepresentacion: number | string | null;
+  impuestoSobreRentaGastoRepresentacion: number | string | null;
+  decimoTercerMesGastoRepresentacion: number | string | null;
 
-  primasProduccion: number | null;
-  dividendo: number | null;
-  participacionBeneficioIngresos: number | null;
-  gratificacionAguinaldo: number | null;
-  preaviso: number | null;
-  indemnizacion: number | null;
+  primasProduccion: number | string | null;
+  dividendo: number | string | null;
+  participacionBeneficioIngresos: number | string | null;
+  gratificacionAguinaldo: number | string | null;
+  preaviso: number | string | null;
+  indemnizacion: number | string | null;
 }
 
 export interface EmpleadoNormalizado {
@@ -172,32 +172,27 @@ function texto(valor: unknown): string {
  *
  * NO convierte automáticamente null a 0.
  */
-function numero(valor: unknown): number | null {
-  if (
-    valor === null ||
-    valor === undefined ||
-    texto(valor) === ""
-  ) {
-    return null;
+// Conserva el texto inválido para mostrarlo, persistirlo y bloquear la exportación.
+export function numero(valor: unknown): number | string | null {
+  if (valor === null || valor === undefined || texto(valor) === "") return null;
+  if (typeof valor === "number") return Number.isFinite(valor) ? valor : String(valor);
+  const original = texto(valor);
+  const limpio = original.replace(/^\$\s*/, "");
+  // Formato acordado: sin miles; punto o coma decimal con 1–2 decimales.
+  // 1,000 es ambiguo: se conserva y se rechaza; nunca se eliminan comas.
+  if (!/^-?\d+(?:[.,]\d{1,2})?$/.test(limpio)) return original;
+  const resultado = Number(limpio.replace(",", "."));
+  return Number.isFinite(resultado) ? resultado : original;
+}
+
+export function canonizarTipoDocumento(valor: unknown): string {
+  const original = texto(valor);
+  const clave = normalizarTipoDocumento(original).replace(/\s+/g, " ");
+  for (const tipo of TIPOS_DOCUMENTO_VALIDOS) {
+    const canonico = normalizarTipoDocumento(tipo);
+    if (clave === canonico || clave === canonico.replace(/ \([a-z]+\)$/, "")) return tipo;
   }
-
-  let limpio = String(valor).trim();
-
-  /**
-   * Eliminamos símbolos monetarios comunes.
-   */
-  limpio = limpio
-    .replace(/\$/g, "")
-    .replace(/,/g, "")
-    .trim();
-
-  const resultado = Number(limpio);
-
-  if (!Number.isFinite(resultado)) {
-    return null;
-  }
-
-  return resultado;
+  return original;
 }
 
 /**
@@ -281,8 +276,8 @@ function separarNombreCompleto(
    * resto = apellido
    */
   return {
-    nombre: partes.slice(0, 2).join(" "),
-    apellido: partes.slice(2).join(" ")
+    nombre: partes.slice(0, partes.length === 3 ? 1 : 2).join(" "),
+    apellido: partes.slice(partes.length === 3 ? 1 : 2).join(" ")
   };
 }
 
@@ -333,7 +328,8 @@ export function detectarFilaEncabezado(
 
 export function normalizarFilas(
   filas: unknown[][],
-  mapeo: MapeoSIPE
+  mapeo: MapeoSIPE,
+  indiceEncabezado = 0
 ): EmpleadoNormalizado[] {
   if (!filas || filas.length < 2) {
     return [];
@@ -357,61 +353,22 @@ export function normalizarFilas(
       return;
     }
 
-    const numeroFila = indice + 2;
+    const numeroFila = indiceEncabezado + indice + 2;
 
     // --------------------------------------------------------
     // NOMBRE
     // --------------------------------------------------------
 
-    let nombre = "";
-    let apellido = "";
-
-    const nombreCompleto = texto(
-      obtenerValor(
-        fila,
-        encabezados,
-        mapeo.nombreCompleto
-      )
-    );
-
-    /**
-     * Si existe nombre completo,
-     * primero intentamos separarlo.
-     */
-    if (nombreCompleto) {
-      const separado =
-        separarNombreCompleto(nombreCompleto);
-
-      nombre = separado.nombre;
-      apellido = separado.apellido;
-    }
-
-    /**
-     * Si existen columnas independientes,
-     * tienen prioridad.
-     */
-    const nombreSeparado = texto(
-      obtenerValor(
-        fila,
-        encabezados,
-        mapeo.nombre
-      )
-    );
-
-    const apellidoSeparado = texto(
-      obtenerValor(
-        fila,
-        encabezados,
-        mapeo.apellido
-      )
-    );
-
-    if (nombreSeparado) {
-      nombre = nombreSeparado;
-    }
-
-    if (apellidoSeparado) {
-      apellido = apellidoSeparado;
+    const mismaColumna = !!mapeo.nombre && !!mapeo.apellido &&
+      texto(mapeo.nombre).toLowerCase() === texto(mapeo.apellido).toLowerCase();
+    const columnaCompleta = mapeo.nombreCompleto || (mismaColumna ? mapeo.nombre : null);
+    const completo = texto(obtenerValor(fila, encabezados, columnaCompleta));
+    let { nombre, apellido } = separarNombreCompleto(completo);
+    if (!mismaColumna) {
+      const independiente = (columna: string | null) => columna &&
+        texto(columna).toLowerCase() !== texto(columnaCompleta).toLowerCase();
+      if (independiente(mapeo.nombre)) nombre = texto(obtenerValor(fila, encabezados, mapeo.nombre)) || nombre;
+      if (independiente(mapeo.apellido)) apellido = texto(obtenerValor(fila, encabezados, mapeo.apellido)) || apellido;
     }
 
     // --------------------------------------------------------
@@ -419,7 +376,7 @@ export function normalizarFilas(
     // --------------------------------------------------------
 
     const empleado: EmpleadoSIPE = {
-      tipoDocumento: texto(
+      tipoDocumento: canonizarTipoDocumento(
         obtenerValor(
           fila,
           encabezados,
@@ -637,6 +594,11 @@ export function normalizarObjetosPDF(
 
     let nombre = texto(obj?.nombre);
     let apellido = texto(obj?.apellido);
+    if (nombre && nombre === apellido && nombre === texto(obj?.nombreCompleto)) {
+      const separado = separarNombreCompleto(nombre);
+      nombre = separado.nombre;
+      apellido = separado.apellido;
+    }
 
     /**
      * Si Gemini solamente devolvió nombreCompleto,
@@ -662,7 +624,7 @@ export function normalizarObjetosPDF(
 
     const empleado: EmpleadoSIPE = {
       tipoDocumento:
-        texto(obj?.tipoDocumento),
+        canonizarTipoDocumento(obj?.tipoDocumento),
 
       numeroDocumento:
         texto(obj?.numeroDocumento),
@@ -778,7 +740,7 @@ function validarTipoDocumento(
   tipo: string
 ): boolean {
   const tipoNormalizado =
-    normalizarTipoDocumento(tipo);
+    normalizarTipoDocumento(canonizarTipoDocumento(tipo));
 
   return TIPOS_DOCUMENTO_VALIDOS.some(
     (permitido) =>
@@ -865,12 +827,12 @@ function validarCedulaExtranjero(
  * NATURALIZADO
  *
  * Ejemplo:
- * N-8-123-456
+ * N-8-456789
  */
 function validarNaturalizado(
   documento: string
 ): boolean {
-  return /^N-\d+-\d+-\d+$/.test(
+  return /^N-\d+-\d+$/.test(
     documento.toUpperCase()
   );
 }
@@ -897,7 +859,7 @@ function validarFormatoDocumento(
   documento: string
 ): boolean {
   const tipoNormalizado =
-    normalizarTipoDocumento(tipo);
+    normalizarTipoDocumento(canonizarTipoDocumento(tipo));
 
   switch (tipoNormalizado) {
     case "cedula":
@@ -1159,7 +1121,7 @@ export function validarEmpleado(
         fila: numeroFila,
         campo,
         mensaje:
-          `El campo "${campo}" debe contener un valor numérico.`,
+          `El campo "${campo}" debe contener un monto válido, sin separadores de miles (ejemplo: 500.50 o 500,50).`,
         valor
       });
 
@@ -1190,73 +1152,21 @@ export function validarEmpleado(
 export function validarEmpleados(
   normalizados: EmpleadoNormalizado[]
 ): EmpleadoValidado[] {
-  const documentosVistos =
-    new Map<string, number>();
-
-  const resultado: EmpleadoValidado[] = [];
-
-  for (
-    const normalizado of normalizados
-  ) {
-    const errores =
-      validarEmpleado(
-        normalizado.empleado,
-        normalizado.fila
-      );
-
-    // ========================================================
-    // DUPLICADOS
-    // ========================================================
-
-    const documento =
-      normalizado.empleado.numeroDocumento
-        .trim()
-        .toUpperCase();
-
-    if (documento) {
-      const filaAnterior =
-        documentosVistos.get(
-          documento
-        );
-
-      if (
-        filaAnterior !== undefined
-      ) {
-        errores.push({
-          fila: normalizado.fila,
-          campo: "numeroDocumento",
-          mensaje:
-            `El número de documento está duplicado. También aparece en la fila ${filaAnterior}.`,
-          valor:
-            normalizado.empleado
-              .numeroDocumento
-        });
-      } else {
-        documentosVistos.set(
-          documento,
-          normalizado.fila
-        );
-      }
-    }
-
-    resultado.push({
-      id:
-        normalizado.id,
-
-      fila:
-        normalizado.fila,
-
-      empleado:
-        normalizado.empleado,
-
-      valido:
-        errores.length === 0,
-
-      errores
-    });
+  const grupos = new Map<string, number[]>();
+  for (const registro of normalizados) {
+    const documento = registro.empleado.numeroDocumento.trim().toUpperCase();
+    if (documento) grupos.set(documento, [...(grupos.get(documento) || []), registro.fila]);
   }
-
-  return resultado;
+  return normalizados.map(registro => {
+    const errores = validarEmpleado(registro.empleado, registro.fila);
+    const documento = registro.empleado.numeroDocumento.trim().toUpperCase();
+    const filas = grupos.get(documento) || [];
+    if (filas.length > 1) errores.push({
+      fila: registro.fila, campo: "numeroDocumento", valor: registro.empleado.numeroDocumento,
+      mensaje: `Documento duplicado. Aparece en las filas ${filas.join(", ")}.`
+    });
+    return { ...registro, valido: errores.length === 0, errores };
+  });
 }
 
 // ============================================================

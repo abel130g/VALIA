@@ -15,6 +15,23 @@ const model = genAI.getGenerativeModel({
   model: "gemini-3.1-flash-lite"
 });
 
+async function generarConReintentos(
+  contenido: Parameters<typeof model.generateContent>[0]
+) {
+  for (let intento = 0; intento < 3; intento++) {
+    try {
+      return await model.generateContent(contenido);
+    } catch (error: any) {
+      if (error?.status !== 503 || intento === 2) throw error;
+
+      const esperaMs = 1000 * 2 ** intento + Math.random() * 500;
+      await new Promise(resolve => setTimeout(resolve, esperaMs));
+    }
+  }
+
+  throw new Error("No se pudo obtener respuesta de Gemini.");
+}
+
 /**
  * ============================================================
  * MAPEO DE COLUMNAS
@@ -328,8 +345,7 @@ FORMATO DE RESPUESTA
   "indemnizacion": null
 }
 `;
-
-  const result = await model.generateContent(prompt);
+  const result = await generarConReintentos(prompt);
 
   let respuesta = result.response.text().trim();
 
@@ -621,14 +637,14 @@ Devuelve ÚNICAMENTE JSON válido. Sin markdown, sin explicaciones.
 }
 `;
 
-  const result = await model.generateContent([
-    { text: prompt },
-    {
-      inlineData: {
-        mimeType: "application/pdf",
-        data: buffer.toString("base64")
-      }
+  const result = await generarConReintentos([
+  { text: prompt },
+  {
+    inlineData: {
+      mimeType: "application/pdf",
+      data: buffer.toString("base64")
     }
+  }
   ]);
 
   let respuesta = result.response.text().trim();

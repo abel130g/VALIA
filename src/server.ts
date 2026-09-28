@@ -10,6 +10,8 @@ import {
 
 import {
   detectarFilaEncabezado,
+  numero,
+  canonizarTipoDocumento,
   normalizarFilas,
   normalizarObjetosPDF,
   validarEmpleados,
@@ -143,7 +145,7 @@ app.post("/api/planillas", (req, res) => {
         }
 
         const mapeo = await mapearColumnasConGemini(encabezados);
-        normalizados = normalizarFilas(tabla, mapeo);
+        normalizados = normalizarFilas(tabla, mapeo, indiceEncabezado);
       }
 
       // ---------------------------------------------
@@ -343,7 +345,7 @@ app.patch(
       });
     }
 
-    if (indice < 0 || indice >= planilla.empleados.length) {
+    if (!Number.isInteger(indice) || indice < 0 || indice >= planilla.empleados.length) {
       return res.status(400).json({
         exitoso: false,
         mensaje: "Índice de empleado inválido."
@@ -363,16 +365,14 @@ app.patch(
       "gratificacionAguinaldo", "preaviso", "indemnizacion"
     ];
 
-    if (camposNumericos.includes(campo as keyof EmpleadoSIPE)) {
-      if (valor === "" || valor === null || valor === undefined) {
-        valorFinal = null;
-      } else {
-        const num = Number(String(valor).replace(/\$/g, "").replace(/,/g, ""));
-        valorFinal = Number.isFinite(num) ? num : null;
-      }
-    } else {
-      valorFinal = String(valor ?? "").trim();
+    const camposTexto = ["tipoDocumento", "numeroDocumento", "numeroSeguroSocial", "nombre", "apellido"];
+    if (![...camposNumericos, ...camposTexto].includes(campo) ||
+        !(valor === null || typeof valor === "string" || typeof valor === "number")) {
+      return res.status(400).json({ exitoso: false, mensaje: "Campo o valor no permitido." });
     }
+    if (camposNumericos.includes(campo as keyof EmpleadoSIPE)) valorFinal = numero(valor);
+    else if (campo === "tipoDocumento") valorFinal = canonizarTipoDocumento(valor);
+    else valorFinal = String(valor ?? "").trim();
 
     // Actualizar el empleado
     actualizarEmpleado(id, indice, campo as keyof EmpleadoSIPE, valorFinal);
@@ -469,12 +469,14 @@ app.get("/api/planillas/:id/descargar", (req, res) => {
     });
   }
 
-  // Bloquear si hay errores pendientes
-  if (planilla.estado === "pendiente") {
-    return res.status(400).json({
-      exitoso: false,
-      mensaje: `La planilla tiene ${planilla.totalErrores} errores pendientes. Corrígelos antes de descargar.`
-    });
+  // Revalidar los datos reales antes de cada descarga, incluso tras re-ediciones.
+  const erroresActuales = validarEmpleados(planilla.empleados.map((empleado, i) => ({
+    id: `empleado-${i}`, fila: planilla.filas[i] ?? i + 1, empleado
+  }))).flatMap(e => e.errores);
+  if (erroresActuales.length > 0 || planilla.estado === "pendiente") {
+    if (erroresActuales.length) reemplazarErrores(id, erroresActuales, "pendiente");
+    return res.status(400).json({ exitoso: false,
+      mensaje: "Revisa y corrige los errores antes de descargar.", errores: erroresActuales });
   }
 
   const buffer = generarExcelSIPE(planilla.empleados);

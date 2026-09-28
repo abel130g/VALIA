@@ -8,8 +8,10 @@ import { EmpleadoSIPE } from "./normalizador";
 // CONVERTIR null → 0
 // ============================================================
 
-function valorNumerico(valor: number | null): number {
-  return valor === null || valor === undefined ? 0 : valor;
+function valorNumerico(valor: number | string | null): number {
+  if (valor === null || valor === undefined) return 0;
+  if (typeof valor !== "number" || !Number.isFinite(valor)) throw new Error("No se puede exportar un monto inválido.");
+  return valor;
 }
 
 // ============================================================

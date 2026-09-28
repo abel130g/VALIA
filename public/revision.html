@@ -67,17 +67,18 @@
       <div id="content" hidden>
         <div class="revision-header">
           <div>
-            <div class="eyebrow">REVISIÓN DE ERRORES</div>
+            <div class="eyebrow" id="modo-titulo">CONSULTA DE PLANILLA</div>
             <h1 id="rev-titulo">—</h1>
             <p class="intro" id="rev-meta">—</p>
           </div>
           <div class="revision-actions">
+            <button id="btn-modo" class="ghost" type="button" aria-pressed="false" disabled>Editar planilla</button>
             <button id="btn-marcar" class="primary" disabled>Marcar corregida</button>
             <button id="btn-descargar" class="primary" disabled>Descargar Excel SIPE</button>
           </div>
         </div>
 
-        <div id="resumen" class="status"></div>
+        <div id="resumen" class="status" role="status" aria-live="polite"></div>
 
         <div class="tabla-wrapper">
           <table id="tabla" class="tabla-excel"></table>

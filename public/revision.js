@@ -3,6 +3,8 @@ const params = new URLSearchParams(location.search);
 const planillaId = params.get('id');
 
 let planilla = null;
+let editorActivo = false;
+let modoEdicion = false;
 
 const TIPOS_DOCUMENTO = [
   'Cédula',
@@ -79,7 +81,7 @@ function renderizarMeta() {
     <span class="chip">${planilla.totalEmpleados} empleados</span>
     ${
       planilla.totalErrores > 0
-        ? `<span class="chip warning">${planilla.totalErrores} errores pendientes</span>`
+        ? `<span class="chip warning">${planilla.totalErrores} ${planilla.totalErrores === 1 ? 'error pendiente' : 'errores pendientes'}</span>`
         : `<span class="chip success">Sin errores</span>`
     }
   `;
@@ -87,26 +89,39 @@ function renderizarMeta() {
 
 function renderizarResumen() {
   const resumenEl = $('resumen');
+  const cantidad = planilla.totalErrores;
+  const empleadosConErrores = planilla.empleados.filter((_, i) => erroresDeEmpleado(i).length > 0).length;
   resumenEl.hidden = false;
+  resumenEl.className = cantidad > 0 ? 'warning' : 'success';
 
-  if (planilla.totalErrores > 0) {
-    const conErrores = planilla.empleados.filter(
-      (_, i) => erroresDeEmpleado(i).length > 0
-    ).length;
-    resumenEl.className = '';
-    resumenEl.textContent =
-      `${planilla.totalErrores} errores en ${conErrores} empleado${conErrores === 1 ? '' : 's'}. ` +
-      `Haz clic en las celdas en rojo para corregir.`;
+  const titulo = document.createElement('strong');
+  const detalle = document.createElement('span');
+  if (cantidad > 0) {
+    titulo.textContent = `${cantidad} ${cantidad === 1 ? 'error pendiente' : 'errores pendientes'} en ${empleadosConErrores} ${empleadosConErrores === 1 ? 'empleado' : 'empleados'}`;
+    detalle.textContent = modoEdicion
+      ? 'Selecciona la celda resaltada para corregirla. Los cambios se guardan por celda.'
+      : `Selecciona «Editar planilla» para ${cantidad === 1 ? 'corregirlo' : 'corregirlos'}.`;
   } else {
-    resumenEl.className = 'success';
-    resumenEl.textContent = 'No hay errores pendientes. Puedes descargar el Excel SIPE.';
+    titulo.textContent = modoEdicion ? 'Modo edición activo' : 'Planilla sin errores';
+    detalle.textContent = modoEdicion
+      ? 'Selecciona cualquier celda para cambiarla. Los cambios se guardan por celda.'
+      : 'Puedes revisar los datos o descargar el Excel SIPE.';
   }
+
+  const copia = document.createElement('div');
+  copia.className = 'resumen-copy';
+  copia.append(titulo, detalle);
+  resumenEl.replaceChildren(copia);
 }
 
 function renderizarBotones() {
-  $('btn-marcar').disabled = planilla.totalErrores > 0;
+  $('btn-modo').disabled = editorActivo || !planilla;
+  $('btn-modo').textContent = modoEdicion ? 'Terminar edición' : 'Editar planilla';
+  $('btn-modo').setAttribute('aria-pressed', String(modoEdicion));
+  $('modo-titulo').textContent = modoEdicion ? 'EDITANDO PLANILLA' : 'CONSULTA DE PLANILLA';
+  $('btn-marcar').disabled = !modoEdicion || editorActivo || planilla.totalErrores > 0;
   $('btn-descargar').disabled =
-    planilla.totalErrores > 0 || planilla.estado === 'pendiente';
+    editorActivo || planilla.totalErrores > 0 || planilla.estado === 'pendiente';
 }
 
 function renderizarTablaCompleta() {
@@ -116,7 +131,7 @@ function renderizarTablaCompleta() {
   const thead = document.createElement('thead');
   const filaHead = document.createElement('tr');
   const thNum = document.createElement('th');
-  thNum.textContent = '#';
+  thNum.textContent = 'Fila / registro';
   filaHead.appendChild(thNum);
 
   for (const col of COLUMNAS) {
@@ -136,7 +151,7 @@ function renderizarTablaCompleta() {
     const erroresEmp = erroresDeEmpleado(i);
 
     const tdNum = document.createElement('td');
-    tdNum.textContent = i + 1;
+    tdNum.textContent = planilla.filas[i] ?? i + 1;
     if (erroresEmp.length > 0) tdNum.classList.add('fila-error');
     tr.appendChild(tdNum);
 
@@ -155,7 +170,7 @@ function renderizarTablaCompleta() {
 
 /**
  * Pinta una celda en modo "solo lectura".
- * Si tiene error, agrega listener de clic para abrir el editor.
+ * Solo agrega interacción cuando la persona activó el modo edición.
  */
 function pintarCelda(td, indice, col) {
   const emp = planilla.empleados[indice];
@@ -167,15 +182,27 @@ function pintarCelda(td, indice, col) {
   td.removeAttribute('title');
   td.onclick = null;
 
+  td.textContent = valor === null || valor === undefined ? '—' : String(valor);
+  td.style.cursor = modoEdicion ? 'pointer' : 'default';
+  td.removeAttribute('tabindex');
+  if (modoEdicion) {
+    td.tabIndex = 0;
+    td.title = 'Clic o Enter para editar';
+  }
   if (err) {
     td.classList.add('celda-error');
     td.title = err.mensaje;
+    const detalle = document.createElement('small');
+    detalle.textContent = err.mensaje;
+    detalle.style.display = 'block';
+    td.appendChild(detalle);
+  }
+  td.onkeydown = null;
+  if (modoEdicion) {
     td.onclick = () => abrirEditor(td, indice, col);
-  } else {
-    td.textContent =
-      valor === null || valor === undefined
-        ? (col.tipo === 'number' ? '0' : '')
-        : valor;
+    td.onkeydown = e => {
+      if (e.target === td && e.key === 'Enter') { e.preventDefault(); abrirEditor(td, indice, col); }
+    };
   }
 }
 // ============================================================
@@ -183,7 +210,9 @@ function pintarCelda(td, indice, col) {
 // ============================================================
 
 function abrirEditor(td, indice, col) {
-  if (td.querySelector('input, select')) return;
+  if (!modoEdicion || editorActivo || td.querySelector('input, select')) return;
+  editorActivo = true;
+  renderizarBotones();
 
   const emp = planilla.empleados[indice];
   const valorActual = emp[col.campo];
@@ -193,6 +222,11 @@ function abrirEditor(td, indice, col) {
   if (col.tipo === 'select') {
     control = document.createElement('select');
     control.className = 'celda-input';
+    if (!col.opciones.includes(valorActual)) {
+      const actual = document.createElement('option');
+      actual.value = valorActual ?? ''; actual.textContent = valorActual || 'Selecciona un tipo';
+      actual.selected = true; control.appendChild(actual);
+    }
     for (const op of col.opciones) {
       const opt = document.createElement('option');
       opt.value = op;
@@ -202,7 +236,8 @@ function abrirEditor(td, indice, col) {
     }
   } else {
     control = document.createElement('input');
-    control.type = col.tipo === 'number' ? 'number' : 'text';
+    control.type = 'text';
+    if (col.tipo === 'number') control.inputMode = 'decimal';
     if (col.tipo === 'number') control.step = '0.01';
     if (col.placeholder) control.placeholder = col.placeholder;
     control.value =
@@ -220,6 +255,8 @@ function abrirEditor(td, indice, col) {
   const cancelar = () => {
     if (guardando) return;
     guardando = true;
+    editorActivo = false;
+    renderizarBotones();
     pintarCelda(td, indice, col);
   };
 
@@ -235,6 +272,8 @@ function abrirEditor(td, indice, col) {
 
     if (String(nuevoValor) === actualStr) {
       guardando = true;
+      editorActivo = false;
+      renderizarBotones();
       pintarCelda(td, indice, col);
       return;
     }
@@ -255,17 +294,7 @@ function abrirEditor(td, indice, col) {
 
       planilla = data.planilla;
 
-      // Repintar SOLO las celdas de esa fila
-      const fila = document.querySelector(`tr[data-indice="${indice}"]`);
-      if (fila) {
-        COLUMNAS.forEach((c, idx) => {
-          const celda = fila.children[idx + 1];
-          if (celda) pintarCelda(celda, indice, c);
-        });
-        const tdNum = fila.children[0];
-        const erroresEmp = erroresDeEmpleado(indice);
-        tdNum.classList.toggle('fila-error', erroresEmp.length > 0);
-      }
+      renderizarTablaCompleta();
 
       renderizarMeta();
       renderizarResumen();
@@ -275,6 +304,9 @@ function abrirEditor(td, indice, col) {
     } catch (err) {
       alert('No se pudo guardar: ' + err.message);
       pintarCelda(td, indice, col);
+    } finally {
+      editorActivo = false;
+      renderizarBotones();
     }
   };
 
@@ -300,6 +332,14 @@ function abrirEditor(td, indice, col) {
 // ============================================================
 // BOTONES SUPERIORES
 // ============================================================
+
+$('btn-modo').addEventListener('click', () => {
+  if (editorActivo || !planilla) return;
+  modoEdicion = !modoEdicion;
+  renderizarResumen();
+  renderizarBotones();
+  renderizarTablaCompleta();
+});
 
 $('btn-marcar').addEventListener('click', async () => {
   try {
