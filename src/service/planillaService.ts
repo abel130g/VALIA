@@ -35,6 +35,17 @@ import {
 import { MontosDeclarados, parsearMonto } from "./calculosCSS";
 
 // ============================================================
+// LÍMITES
+// ============================================================
+//
+// Una planilla real tiene, a lo sumo, unos miles de empleados.
+// Un archivo con formato válido pero con cientos de miles de
+// filas (dentro del límite de tamaño) hacía que la normalización
+// tardara minutos y bloqueara el servidor. Se acota el número de
+// filas de datos ANTES de procesarlas.
+export const MAX_FILAS_DATOS = 20_000;
+
+// ============================================================
 // SALIDA ESTÁNDAR
 // ============================================================
 
@@ -246,6 +257,15 @@ function crearProcesadorTabular(formato: FormatoPlanilla): ProcesadorFormato {
 
     const indiceEncabezado = detectarFilaEncabezado(filasHoja);
     const tabla = filasHoja.slice(indiceEncabezado);
+
+    // La primera fila de `tabla` es el encabezado; el resto son datos.
+    if (tabla.length - 1 > MAX_FILAS_DATOS) {
+      throw new ErrorProcesamiento(
+        "DEMASIADAS_FILAS",
+        `El archivo tiene demasiadas filas (máximo ${MAX_FILAS_DATOS}). Divídelo en archivos más pequeños.`,
+        413
+      );
+    }
 
     const encabezados = (tabla[0] || []).map((v) => String(v ?? "").trim());
 

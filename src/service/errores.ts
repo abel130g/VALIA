@@ -15,6 +15,7 @@ export type CodigoErrorProcesamiento =
   | "SIN_DATOS"
   | "NO_ES_PLANILLA"
   | "SIN_EMPLEADOS"
+  | "DEMASIADAS_FILAS"
   | "ARCHIVO_ILEGIBLE";
 
 export class ErrorProcesamiento extends Error {

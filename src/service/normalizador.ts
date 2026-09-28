@@ -302,24 +302,95 @@ function generarIdEmpleado(
 // DETECTAR ENCABEZADO
 // ============================================================
 
+/**
+ * Palabras que suelen aparecer en los ENCABEZADOS de una
+ * planilla, en español e inglés. Se usan para puntuar cada
+ * fila y elegir la que más parece un encabezado.
+ */
+const PALABRAS_ENCABEZADO = [
+  // identificación
+  "tipo", "documento", "doc", "cedula", "cédula", "identificacion",
+  "seguro", "social", "ssn", "nss",
+  // nombre
+  "nombre", "nombres", "apellido", "apellidos", "trabajador", "empleado",
+  "name", "first", "last",
+  // montos
+  "sueldo", "salario", "salary", "wage",
+  "horas", "extras", "hours", "overtime", "ot",
+  "impuesto", "renta", "isr", "tax", "income",
+  "decimo", "décimo", "tercer", "aguinaldo", "christmas", "bonus",
+  "vacaciones", "vacation", "comision", "comisiones", "commission",
+  "bonificacion", "bonificaciones", "bonuses",
+  "combustible", "fuel", "dieta", "diem", "viatico", "viaticos", "travel",
+  "representacion", "representación", "prima", "primas", "production",
+  "dividendo", "dividend", "preaviso", "indemnizacion", "severance", "notice"
+];
+
+function normalizarPalabra(valor: string): string {
+  return valor
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+}
+
+/**
+ * Puntúa una fila como candidata a encabezado: cuenta cuántas
+ * de sus celdas coinciden con palabras típicas de encabezado.
+ *
+ * Solo cuenta celdas cortas y sin dígitos (un encabezado dice
+ * "Sueldo", no "1500.00"), así una fila de DATOS no gana. Una
+ * fila de TÍTULO tiene una sola celda llena, así que aunque
+ * mencione "nombre" no supera a la fila de encabezados real.
+ */
+function puntuarFilaEncabezado(fila: unknown[]): number {
+  const celdas = fila.map((v) => texto(v)).filter((c) => c.length > 0);
+
+  // Una fila de encabezado tiene varias columnas con nombre.
+  if (celdas.length < 2) return 0;
+
+  let puntos = 0;
+  for (const celda of celdas) {
+    if (/\d/.test(celda)) continue;          // valores numéricos → no es encabezado
+    if (celda.length > 40) continue;         // frases largas → es un título
+    const norm = normalizarPalabra(celda);
+    if (PALABRAS_ENCABEZADO.some((p) => norm.includes(p))) puntos++;
+  }
+  return puntos;
+}
+
+/**
+ * Devuelve el índice de la fila de encabezados.
+ *
+ * Antes tomaba la PRIMERA fila que contuviera "cédula",
+ * "documento" o "nombre". Eso fallaba con:
+ *  - encabezados en inglés (saltaba a la primera fila de datos,
+ *    que contiene el valor "Cédula");
+ *  - un título como "Planilla ... (nombre completo, ...)" que
+ *    se tomaba como encabezado por mencionar "nombre".
+ *
+ * Ahora elige la fila con mayor puntaje de encabezado dentro de
+ * las primeras filas del archivo. Si ninguna puntúa, usa la 0.
+ */
 export function detectarFilaEncabezado(
   filas: unknown[][]
 ): number {
-  const indice = filas.findIndex((fila) => {
-    const contenido = fila
-      .map((valor) => texto(valor))
-      .join(" ")
-      .toUpperCase();
+  const limite = Math.min(filas.length, 15);
 
-    return (
-      contenido.includes("CEDULA") ||
-      contenido.includes("CÉDULA") ||
-      contenido.includes("DOCUMENTO") ||
-      contenido.includes("NOMBRE")
-    );
-  });
+  let mejorIndice = -1;
+  let mejorPuntaje = 0;
 
-  return indice === -1 ? 0 : indice;
+  for (let i = 0; i < limite; i++) {
+    const puntaje = puntuarFilaEncabezado(filas[i]);
+    if (puntaje > mejorPuntaje) {
+      mejorPuntaje = puntaje;
+      mejorIndice = i;
+    }
+  }
+
+  // Se exige un mínimo para no confundir una fila de datos suelta
+  // con un encabezado. Con menos de 3 coincidencias, se asume que
+  // el encabezado está en la primera fila.
+  return mejorPuntaje >= 3 ? mejorIndice : 0;
 }
 
 // ============================================================

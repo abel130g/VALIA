@@ -15,6 +15,20 @@ function valorNumerico(valor: number | string | null): number {
   return valor;
 }
 
+/**
+ * Escape de inyección de fórmulas (CSV/Excel injection).
+ *
+ * Si una celda de texto empieza con = + - @ (o tab/retorno),
+ * Excel la interpreta como fórmula al abrir el archivo. Un
+ * nombre como =cmd|'/C calc' podría ejecutar código en la
+ * máquina de quien abra el Excel. La validación de texto ya
+ * bloquea estos valores, pero aquí se neutralizan de nuevo
+ * (defensa en profundidad) anteponiendo un apóstrofo.
+ */
+function textoSeguro(valor: string): string {
+  return /^[=+\-@\t\r]/.test(valor) ? `'${valor}` : valor;
+}
+
 // ============================================================
 // GENERAR EXCEL SIPE (SIN HOJA DE OBSERVACIONES)
 // ============================================================
@@ -24,11 +38,11 @@ export function generarExcelSIPE(
   verificaciones?: VerificacionCalculo[]
 ): Buffer {
   const filas = empleados.map((empleado) => ({
-    "Tipo de Documento": empleado.tipoDocumento,
-    "Número de Documento": empleado.numeroDocumento,
-    "Número de Seguro Social": empleado.numeroSeguroSocial,
-    "Nombre": empleado.nombre,
-    "Apellido": empleado.apellido,
+    "Tipo de Documento": textoSeguro(empleado.tipoDocumento),
+    "Número de Documento": textoSeguro(empleado.numeroDocumento),
+    "Número de Seguro Social": textoSeguro(empleado.numeroSeguroSocial),
+    "Nombre": textoSeguro(empleado.nombre),
+    "Apellido": textoSeguro(empleado.apellido),
 
     "Sueldo": valorNumerico(empleado.sueldo),
     "Horas Extras": valorNumerico(empleado.horasExtras),

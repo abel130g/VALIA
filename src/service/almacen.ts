@@ -59,8 +59,36 @@ function asegurarCarpeta() {
   }
 }
 
+/**
+ * Un id de planilla solo puede tener letras, números, guion y
+ * guion bajo. Es exactamente lo que produce generarId
+ * (EMPRESA_PERIODO_NNNN). Cualquier otra cosa —barras, puntos
+ * dobles, %2e%2e— se rechaza para cerrar el path traversal:
+ * sin esto, GET/DELETE /api/planillas/..%2Fpackage leía o
+ * borraba archivos fuera de la carpeta uploads.
+ */
+const ID_VALIDO = /^[A-Za-z0-9_-]{1,120}$/;
+
+export function esIdValido(id: string): boolean {
+  return typeof id === "string" && ID_VALIDO.test(id);
+}
+
 function rutaPlanilla(id: string): string {
-  return path.join(CARPETA, `${id}.json`);
+  if (!esIdValido(id)) {
+    throw new Error("Identificador de planilla inválido.");
+  }
+
+  const ruta = path.join(CARPETA, `${id}.json`);
+
+  // Defensa en profundidad: la ruta resuelta debe quedar dentro
+  // de la carpeta uploads, nunca fuera.
+  const dentro = path.resolve(ruta);
+  const base = path.resolve(CARPETA) + path.sep;
+  if (!dentro.startsWith(base)) {
+    throw new Error("Identificador de planilla inválido.");
+  }
+
+  return ruta;
 }
 
 // ============================================================
@@ -104,6 +132,12 @@ export function obtenerPlanilla(
   id: string
 ): PlanillaGuardada | null {
   asegurarCarpeta();
+
+  // Un id inválido no existe: se trata como "no encontrada" (404),
+  // no como error interno.
+  if (!esIdValido(id)) {
+    return null;
+  }
 
   const ruta = rutaPlanilla(id);
 
@@ -228,6 +262,10 @@ export function actualizarVerificacionCSS(
 
 export function eliminarPlanilla(id: string): boolean {
   asegurarCarpeta();
+
+  if (!esIdValido(id)) {
+    return false;
+  }
 
   const ruta = rutaPlanilla(id);
 
