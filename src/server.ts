@@ -154,7 +154,7 @@ app.post("/api/planillas", (req, res) => {
         resultadoExtraccion.texto
       ) {
         const resultadoPDF = await extraerPDFConGemini(
-          resultadoExtraccion.texto
+          resultadoExtraccion.buffer!
         );
 
         if (!resultadoPDF.esPlanilla) {
@@ -517,17 +517,6 @@ app.use(
     });
   }
 );
-
-// ============================================================
-// SERVIDOR
-// ============================================================
-
-const PORT = Number(process.env.PORT) || 3000;
-
-app.listen(PORT, () => {
-  console.log(`Servidor ejecutándose en http://localhost:${PORT}`);
-});
-
 // ============================================================
 // ELIMINAR PLANILLA
 // ============================================================
@@ -557,3 +546,13 @@ app.delete("/api/planillas/:id", (req, res) => {
     });
   }
 });
+// ============================================================
+// SERVIDOR
+// ============================================================
+
+const PORT = Number(process.env.PORT) || 3000;
+
+app.listen(PORT, () => {
+  console.log(`Servidor ejecutándose en http://localhost:${PORT}`);
+});
+

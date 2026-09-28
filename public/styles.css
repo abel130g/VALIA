@@ -965,6 +965,58 @@ footer span {
 }
 
 .celda-btn:active { transform: scale(0.94); }
+
+/* ============================================================ */
+/* BOTÓN DANGER (ELIMINAR)                                       */
+/* ============================================================ */
+
+.planilla-actions button.danger,
+.revision-actions button.danger,
+button.danger {
+  appearance: none;
+  -webkit-appearance: none;
+  background: white;
+  color: var(--danger-text);
+  border: 1px solid #f4c9c2;
+  border-radius: 8px;
+  padding: 9px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  line-height: 1;
+  box-shadow: none;
+}
+
+.planilla-actions button.danger:hover:not(:disabled),
+.revision-actions button.danger:hover:not(:disabled),
+button.danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+  border-color: #e8a79b;
+  color: #8f2a1e;
+}
+
+.planilla-actions button.danger:focus,
+.revision-actions button.danger:focus,
+button.danger:focus {
+  outline: 3px solid #4ea5d9;
+  outline-offset: 2px;
+}
+
+.planilla-actions button.danger:disabled,
+.revision-actions button.danger:disabled,
+button.danger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* En la vista de revisión, el botón es más prominente */
+.revision-actions button.danger {
+  padding: 12px 20px;
+  font-size: 14px;
+}
 /* ============================================================ */
 /* RESPONSIVE                                                    */
 /* ============================================================ */

@@ -185,3 +185,19 @@ export function reemplazarErrores(
   guardarPlanilla(planilla);
   return planilla;
 }
+// ============================================================
+// ELIMINAR
+// ============================================================
+
+export function eliminarPlanilla(id: string): boolean {
+  asegurarCarpeta();
+
+  const ruta = rutaPlanilla(id);
+
+  if (!fs.existsSync(ruta)) {
+    return false;
+  }
+
+  fs.unlinkSync(ruta);
+  return true;
+}

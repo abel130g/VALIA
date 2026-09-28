@@ -170,14 +170,12 @@ function pintarCelda(td, indice, col) {
   if (err) {
     td.classList.add('celda-error');
     td.title = err.mensaje;
-    td.addEventListener('click', function abrir() {
-      td.removeEventListener('click', abrir);
-      abrirEditor(td, indice, col);
-    });
+    td.onclick = () => abrirEditor(td, indice, col);
   } else {
-    td.textContent = valor === null || valor === undefined
-      ? (col.tipo === 'number' ? '0' : '')
-      : valor;
+    td.textContent =
+      valor === null || valor === undefined
+        ? (col.tipo === 'number' ? '0' : '')
+        : valor;
   }
 }
 // ============================================================
@@ -207,7 +205,8 @@ function abrirEditor(td, indice, col) {
     control.type = col.tipo === 'number' ? 'number' : 'text';
     if (col.tipo === 'number') control.step = '0.01';
     if (col.placeholder) control.placeholder = col.placeholder;
-    control.value = valorActual === null || valorActual === undefined ? '' : valorActual;
+    control.value =
+      valorActual === null || valorActual === undefined ? '' : valorActual;
     control.className = 'celda-input';
   }
 
@@ -226,10 +225,14 @@ function abrirEditor(td, indice, col) {
 
   const guardar = async () => {
     if (guardando) return;
+
     const nuevoValor = control.value;
 
-    // Si no cambió, cerrar sin llamar al servidor
-    const actualStr = valorActual === null || valorActual === undefined ? '' : String(valorActual);
+    const actualStr =
+      valorActual === null || valorActual === undefined
+        ? ''
+        : String(valorActual);
+
     if (String(nuevoValor) === actualStr) {
       guardando = true;
       pintarCelda(td, indice, col);
@@ -252,7 +255,7 @@ function abrirEditor(td, indice, col) {
 
       planilla = data.planilla;
 
-      // Repintar toda la fila
+      // Repintar SOLO las celdas de esa fila
       const fila = document.querySelector(`tr[data-indice="${indice}"]`);
       if (fila) {
         COLUMNAS.forEach((c, idx) => {
@@ -268,9 +271,7 @@ function abrirEditor(td, indice, col) {
       renderizarResumen();
       renderizarBotones();
 
-      // NO reabrimos el editor automáticamente.
-      // Si sigue con error, la celda queda en rojo y listo.
-      // El usuario decide si hace clic otra vez.
+      // ⚠️ NO reabrir automáticamente — el usuario decide si hace clic
     } catch (err) {
       alert('No se pudo guardar: ' + err.message);
       pintarCelda(td, indice, col);
@@ -278,14 +279,19 @@ function abrirEditor(td, indice, col) {
   };
 
   control.addEventListener('keydown', e => {
-    if (e.key === 'Enter') { e.preventDefault(); guardar(); }
-    if (e.key === 'Escape') { e.preventDefault(); cancelar(); }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      guardar();
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      cancelar();
+    }
   });
 
   control.addEventListener('blur', () => {
     setTimeout(() => {
       if (guardando) return;
-      // Si el input sigue en el DOM, guardamos
       if (td.contains(control)) guardar();
     }, 120);
   });

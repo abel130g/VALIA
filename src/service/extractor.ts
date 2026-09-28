@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+
 // Usamos require en lugar de import para evitar la dependencia de @types/pdf2json
 const PDFParser = require("pdf2json");
 
@@ -12,6 +13,7 @@ export interface DocumentoExtraido {
     filas: Fila[];
   }[];
   texto?: string;
+  buffer?: Buffer;
 }
 
 export async function extraerInformacion(
@@ -29,17 +31,25 @@ export async function extraerInformacion(
       const pdfParser = new PDFParser(null, 1);
 
       pdfParser.on("pdfParser_dataError", (errData: any) => {
-        reject(new Error("Error al leer el PDF: " + errData.parserError));
-      });
-
-      pdfParser.on("pdfParser_dataReady", () => {
-        // Extrae todo el texto real de las 17 páginas
-        const rawText = pdfParser.getRawTextContent();
-        
+        // Aunque pdf2json falle, devolvemos el buffer para que
+        // Gemini intente leer el PDF directamente.
         resolve({
           archivo: nombreArchivo,
           tipo: "pdf",
-          texto: rawText || "PDF vacío o sin texto."
+          texto: "",
+          buffer
+        });
+      });
+
+      pdfParser.on("pdfParser_dataReady", () => {
+        // Extrae todo el texto real de las páginas
+        const rawText = pdfParser.getRawTextContent();
+
+        resolve({
+          archivo: nombreArchivo,
+          tipo: "pdf",
+          texto: rawText || "",
+          buffer
         });
       });
 

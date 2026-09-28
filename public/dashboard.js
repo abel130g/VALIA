@@ -98,5 +98,48 @@ async function cargar() {
     $('empty').textContent = 'No se pudo cargar el historial: ' + err.message;
   }
 }
+// ============================================================
+// ELIMINAR PLANILLA
+// ============================================================
 
+document.addEventListener('click', async event => {
+  const btn = event.target.closest('[data-eliminar]');
+  if (!btn) return;
+
+  const id = btn.dataset.eliminar;
+
+  const confirmado = confirm(
+    `¿Eliminar la planilla "${id}"?\n\nEsta acción no se puede deshacer.`
+  );
+  if (!confirmado) return;
+
+  btn.disabled = true;
+  btn.textContent = 'Eliminando…';
+
+  try {
+    const res = await fetch(`/api/planillas/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    });
+    const data = await res.json();
+
+    if (!res.ok) throw new Error(data.mensaje || 'No se pudo eliminar');
+
+    // Quitar la tarjeta del DOM
+    const card = btn.closest('.planilla-card');
+    if (card) card.remove();
+
+    // Actualizar la lista interna para que los filtros sigan bien
+    todas = todas.filter(p => p.id !== id);
+
+    // Si ya no quedan tarjetas, mostrar el empty
+    const lista = $('list');
+    if (lista && lista.children.length === 0) {
+      $('empty').hidden = false;
+    }
+  } catch (err) {
+    alert('Error al eliminar: ' + err.message);
+    btn.disabled = false;
+    btn.textContent = 'Eliminar';
+  }
+});
 cargar();
