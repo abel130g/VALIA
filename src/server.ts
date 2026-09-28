@@ -7,19 +7,8 @@ import { ErrorGemini } from "./service/geminiMapper";
 import { verificarPlanilla } from "./service/calculosCSS";
 
 import {
-<<<<<<< HEAD
-=======
-  mapearColumnasConGemini,
-  extraerPDFConGemini
-} from "./service/geminiMapper";
-
-import {
-  detectarFilaEncabezado,
   numero,
   canonizarTipoDocumento,
-  normalizarFilas,
-  normalizarObjetosPDF,
->>>>>>> origin/main
   validarEmpleados,
   EmpleadoNormalizado,
   EmpleadoSIPE,
@@ -164,94 +153,6 @@ app.post("/api/planillas", (req, res) => {
         req.file.originalname
       );
 
-<<<<<<< HEAD
-=======
-      let normalizados: EmpleadoNormalizado[] = [];
-      let nombreEmpresa = "SIN_EMPRESA";
-      let periodo = (() => {
-        const hoy = new Date();
-        return `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`;
-      })();
-
-      // ---------------------------------------------
-      // EXCEL / CSV
-      // ---------------------------------------------
-      if (
-        resultadoExtraccion.tipo === "excel" &&
-        resultadoExtraccion.hojas?.[0]?.filas
-      ) {
-        const filasHoja = resultadoExtraccion.hojas[0].filas;
-        const indiceEncabezado = detectarFilaEncabezado(filasHoja);
-
-        // Detectar empresa y período
-        nombreEmpresa = detectarNombreEmpresa(filasHoja, indiceEncabezado);
-        periodo = detectarPeriodo(filasHoja, indiceEncabezado);
-
-        const tabla = filasHoja.slice(indiceEncabezado);
-        if (!tabla.length) {
-          return res.status(422).json({
-            exitoso: false,
-            mensaje: "No se encontró información tabular en el archivo."
-          });
-        }
-
-        const encabezados = (tabla[0] || []).map((v) =>
-          String(v ?? "").trim()
-        );
-
-        if (encabezados.filter((e) => e.length > 0).length === 0) {
-          return res.status(422).json({
-            exitoso: false,
-            mensaje: "No se pudieron identificar encabezados en el archivo."
-          });
-        }
-
-        const mapeo = await mapearColumnasConGemini(encabezados);
-        normalizados = normalizarFilas(tabla, mapeo, indiceEncabezado);
-      }
-
-      // ---------------------------------------------
-      // PDF
-      // ---------------------------------------------
-      else if (
-        resultadoExtraccion.tipo === "pdf" &&
-        resultadoExtraccion.texto
-      ) {
-        const resultadoPDF = await extraerPDFConGemini(
-          resultadoExtraccion.buffer!
-        );
-
-        if (!resultadoPDF.esPlanilla) {
-          return res.status(422).json({
-            exitoso: false,
-            mensaje: "El documento no corresponde a una planilla laboral.",
-            errores: resultadoPDF.errores
-          });
-        }
-
-        normalizados = normalizarObjetosPDF(
-          resultadoPDF.trabajadores
-        );
-      }
-
-      // ---------------------------------------------
-      // NO RECONOCIDO
-      // ---------------------------------------------
-      else {
-        return res.status(422).json({
-          exitoso: false,
-          mensaje: "No se pudo extraer contenido válido del archivo."
-        });
-      }
-
-      if (normalizados.length === 0) {
-        return res.status(422).json({
-          exitoso: false,
-          mensaje: "No se identificó ningún empleado en el archivo."
-        });
-      }
-
->>>>>>> origin/main
       // =============================================
       // 3a. VALIDACIÓN DE FORMATO (cédula, NSS, obligatorios…)
       // =============================================

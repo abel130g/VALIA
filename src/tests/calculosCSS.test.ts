@@ -118,6 +118,20 @@ test("sin montos declarados queda No verificable (no es anomalía)", () => {
   assert.equal(v.mensajes.length, 0);
 });
 
+test("un sueldo con formato inválido deja la fila No verificable, no Anomalía", () => {
+  const v = verificarCalculos(
+    empleado({ sueldo: "1,800.00" }),
+    { seguroSocial: 175.5, seguroEducativo: 22.5 },
+    2
+  );
+  assert.equal(v.baseCotizable, null);
+  assert.equal(v.estado, "No verificable");
+});
+
+test("un concepto cotizable inválido también impide calcular la base", () => {
+  assert.equal(calcularBaseCotizable(empleado({ sueldo: 1000, comisiones: "abc" })), null);
+});
+
 test("sin sueldo no hay base y queda No verificable", () => {
   const v = verificarCalculos(
     empleado({ sueldo: null }),
@@ -142,10 +156,13 @@ test("la base suma horas extras, vacaciones y comisiones, pero no el décimo", (
   assert.equal(base, 1175.3);
 });
 
-test("parsearMonto entiende formatos habituales de planilla", () => {
-  assert.equal(parsearMonto("1,800.00"), 1800);
+test("parsearMonto sigue el formato acordado por el equipo", () => {
+  assert.equal(parsearMonto("175.50"), 175.5);
+  assert.equal(parsearMonto("175,50"), 175.5);
   assert.equal(parsearMonto("$ 175.50"), 175.5);
   assert.equal(parsearMonto(22.5), 22.5);
+  // Separador de miles: ambiguo, se rechaza igual que en el normalizador.
+  assert.equal(parsearMonto("1,800.00"), null);
   assert.equal(parsearMonto(""), null);
   assert.equal(parsearMonto("-"), null);
   assert.equal(parsearMonto("N/A"), null);

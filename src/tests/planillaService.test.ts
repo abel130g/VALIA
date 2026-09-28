@@ -82,7 +82,7 @@ test("la empresa se toma del valor, no de la etiqueta 'RAZON SOCIAL:'", () => {
 test("deduce el tipo de documento con los formatos de 'Información del Sistema'", () => {
   assert.equal(inferirTipoDocumento("8-123-4567"), "Cédula");
   assert.equal(inferirTipoDocumento("E-8-12345"), "Cédula de Extranjero (E)");
-  assert.equal(inferirTipoDocumento("N-8-123-456"), "Naturalizado (N)");
+  assert.equal(inferirTipoDocumento("N-8-456789"), "Naturalizado (N)");
   assert.equal(inferirTipoDocumento("PE-5-614"), "Panameño en el Extranjero (PE)");
   assert.equal(inferirTipoDocumento("pe-5-614"), "Panameño en el Extranjero (PE)");
 });

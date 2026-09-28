@@ -13,7 +13,7 @@
 // pruebas unitarias sin necesidad de API Key.
 // ============================================================
 
-import { EmpleadoSIPE } from "./normalizador";
+import { EmpleadoSIPE, numero } from "./normalizador";
 
 // ============================================================
 // CONFIGURACIÓN
@@ -110,25 +110,15 @@ export const DECLARADOS_VACIOS: MontosDeclarados = {
 // ============================================================
 
 /**
- * Convierte montos como "1,800.00", "$ 175.50" o 175.5
- * a número. Devuelve null si está vacío o no es numérico.
+ * Convierte un monto declarado a número usando la MISMA regla
+ * que el normalizador (formato acordado por el equipo: sin
+ * separador de miles; punto o coma decimal). Si el monto no
+ * cumple el formato, devuelve null y la fila queda
+ * "No verificable" en vez de compararse con un valor dudoso.
  */
 export function parsearMonto(valor: unknown): number | null {
-  if (valor === null || valor === undefined) return null;
-
-  if (typeof valor === "number") {
-    return Number.isFinite(valor) ? valor : null;
-  }
-
-  const limpio = String(valor)
-    .replace(/[$\s]/g, "")
-    .replace(/,/g, "")
-    .trim();
-
-  if (limpio === "" || limpio === "-") return null;
-
-  const numero = Number(limpio);
-  return Number.isFinite(numero) ? numero : null;
+  const resultado = numero(valor);
+  return typeof resultado === "number" ? resultado : null;
 }
 
 function aCentavos(monto: number): number {
@@ -152,14 +142,14 @@ function aplicarTasa(baseCentavos: number, tasaPb: number): number {
 // ============================================================
 
 /**
- * Suma los conceptos cotizables. Devuelve null si no hay
- * sueldo, porque sin él no hay base confiable.
+ * Suma los conceptos cotizables. Devuelve null si no hay un
+ * sueldo numérico o si algún concepto tiene formato inválido.
  */
 export function calcularBaseCotizable(
   empleado: EmpleadoSIPE,
   campos: (keyof EmpleadoSIPE)[] = CAMPOS_BASE_COTIZABLE
 ): number | null {
-  if (empleado.sueldo === null || empleado.sueldo === undefined) {
+  if (typeof empleado.sueldo !== "number" || !Number.isFinite(empleado.sueldo)) {
     return null;
   }
 
@@ -167,9 +157,14 @@ export function calcularBaseCotizable(
 
   for (const campo of campos) {
     const valor = empleado[campo];
-    if (typeof valor === "number" && Number.isFinite(valor)) {
-      totalCentavos += aCentavos(valor);
-    }
+
+    if (valor === null || valor === undefined) continue;
+
+    // Un monto con formato inválido (queda como texto para que
+    // el usuario lo corrija) impide calcular una base confiable.
+    if (typeof valor !== "number" || !Number.isFinite(valor)) return null;
+
+    totalCentavos += aCentavos(valor);
   }
 
   return aMonto(totalCentavos);

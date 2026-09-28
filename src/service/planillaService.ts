@@ -75,7 +75,7 @@ export interface CampoInferido {
 
 const PATRONES_TIPO_DOCUMENTO: [RegExp, string][] = [
   [/^PE-\d+-\d+$/i, "Panameño en el Extranjero (PE)"],
-  [/^N-\d+-\d+-\d+$/i, "Naturalizado (N)"],
+  [/^N-\d+-\d+$/i, "Naturalizado (N)"],
   [/^E-\d+-\d+$/i, "Cédula de Extranjero (E)"],
   [/^\d+-\d+-\d+$/, "Cédula"]
 ];
@@ -261,15 +261,18 @@ function crearProcesadorTabular(formato: FormatoPlanilla): ProcesadorFormato {
       await mapearColumnasConGemini(encabezados)
     );
 
-    // normalizarFilas asigna fila = índice en `tabla` + 1.
-    const empleados = normalizarFilas(tabla, mapeo).filter(
-      (e) => !(esFilaDeTotales(tabla[e.fila - 1] ?? []) && !e.empleado.numeroDocumento)
+    // normalizarFilas numera las filas como en la hoja original:
+    // fila = indiceEncabezado + (índice en `tabla`) + 1.
+    const filaDeTabla = (fila: number) => tabla[fila - indiceEncabezado - 1] ?? [];
+
+    const empleados = normalizarFilas(tabla, mapeo, indiceEncabezado).filter(
+      (e) => !(esFilaDeTotales(filaDeTabla(e.fila)) && !e.empleado.numeroDocumento)
     );
     const colSS = indiceColumna(encabezados, mapeo.cuotaSeguroSocial);
     const colSE = indiceColumna(encabezados, mapeo.seguroEducativo);
 
     const declarados = empleados.map((e): MontosDeclarados => {
-      const fila = tabla[e.fila - 1] ?? [];
+      const fila = filaDeTabla(e.fila);
       return {
         seguroSocial: colSS === -1 ? null : parsearMonto(fila[colSS]),
         seguroEducativo: colSE === -1 ? null : parsearMonto(fila[colSE])
