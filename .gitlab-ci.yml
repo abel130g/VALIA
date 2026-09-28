@@ -2,9 +2,16 @@ image: node:20
 
 stages:
   - build
+  - test
 
 build_project:
   stage: build
   script:
     - npm install
     - npm run build
+
+test_project:
+  stage: test
+  script:
+    - npm install
+    - npm test
