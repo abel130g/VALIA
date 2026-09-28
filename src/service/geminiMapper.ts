@@ -147,9 +147,47 @@ function clasificarError(error: unknown): ErrorGemini {
 
 let cliente: GoogleGenerativeAI | null = null;
 
+<<<<<<< HEAD
 function obtenerModelo(schema: ResponseSchema): GenerativeModel {
   if (!cliente) {
     const apiKey = process.env.GEMINI_API_KEY;
+=======
+async function generarConReintentos(
+  contenido: Parameters<typeof model.generateContent>[0]
+) {
+  for (let intento = 0; intento < 3; intento++) {
+    try {
+      return await model.generateContent(contenido);
+    } catch (error: any) {
+      if (error?.status !== 503 || intento === 2) throw error;
+
+      const esperaMs = 1000 * 2 ** intento + Math.random() * 500;
+      await new Promise(resolve => setTimeout(resolve, esperaMs));
+    }
+  }
+
+  throw new Error("No se pudo obtener respuesta de Gemini.");
+}
+
+/**
+ * ============================================================
+ * MAPEO DE COLUMNAS
+ * ============================================================
+ *
+ * Esta interfaz representa el resultado de Gemini cuando recibe
+ * los encabezados de un Excel/CSV.
+ *
+ * IMPORTANTE:
+ * Aquí NO se extraen trabajadores.
+ * Aquí NO se validan trabajadores.
+ * Aquí solamente se identifica qué columna corresponde
+ * a cada campo SIPE.
+ */
+export interface MapeoSIPE {
+  tipoDocumento: string | null;
+  numeroDocumento: string | null;
+  numeroSeguroSocial: string | null;
+>>>>>>> origin/main
 
     if (!apiKey) {
       throw new ErrorGemini(
@@ -532,9 +570,34 @@ REGLAS
     mayor correspondencia semántica.
 11. No realices cálculos ni leas valores de trabajadores.
 `;
+<<<<<<< HEAD
 
   const crudo = await generarJSON([prompt], ESQUEMA_MAPEO, "mapeo de columnas");
   return validarMapeo(crudo, encabezados);
+=======
+  const result = await generarConReintentos(prompt);
+
+  let respuesta = result.response.text().trim();
+
+  // Eliminar posibles bloques Markdown
+  respuesta = respuesta
+    .replace(/^```json/i, "")
+    .replace(/^```/i, "")
+    .replace(/```$/i, "")
+    .trim();
+
+  try {
+    const resultado = JSON.parse(respuesta);
+
+    return resultado as MapeoSIPE;
+
+  } catch {
+    throw new Error(
+      "Gemini no devolvió un JSON válido para el mapeo de columnas: " +
+      respuesta
+    );
+  }
+>>>>>>> origin/main
 }
 
 // ============================================================
@@ -624,6 +687,7 @@ valores ambiguos), agrega un error:
   "campo": "nombre", "mensaje": "El nombre aparece cortado." }
 `;
 
+<<<<<<< HEAD
   const crudo = await generarJSON(
     [
       prompt,
@@ -637,6 +701,17 @@ valores ambiguos), agrega un error:
     ESQUEMA_PDF,
     "extracción de PDF"
   );
+=======
+  const result = await generarConReintentos([
+  { text: prompt },
+  {
+    inlineData: {
+      mimeType: "application/pdf",
+      data: buffer.toString("base64")
+    }
+  }
+  ]);
+>>>>>>> origin/main
 
   return validarResultadoPDF(crudo);
 }

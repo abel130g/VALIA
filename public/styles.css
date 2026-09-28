@@ -1057,3 +1057,60 @@ button.danger:disabled {
   .revision-main { padding: 20px; }
   .revision-header h1 { font-size: 20px; }
 }
+/* Modo consulta y edición de planillas */
+.revision-actions .ghost { cursor: pointer; }
+.revision-actions .ghost:disabled { opacity: .55; cursor: not-allowed; }
+.revision-actions .ghost[aria-pressed="true"] {
+  background: #e8f6f0;
+  border-color: var(--green);
+  color: var(--navy);
+}
+.tabla-excel td[data-campo]:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
+}
+
+/* Resumen de revisión: mantiene su lugar entre acciones y tabla. */
+#resumen {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 20px 0 16px;
+  padding: 14px 18px;
+  border: 1px solid #ecdbb5;
+  border-left: 3px solid #c99524;
+  border-radius: 10px;
+  background: #fffaf0;
+  color: var(--navy);
+  box-shadow: 0 3px 12px #173f5f08;
+}
+#resumen::before {
+  width: 30px;
+  height: 30px;
+  font-size: 15px;
+  background: #a97709;
+}
+#resumen .resumen-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+#resumen .resumen-copy strong {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--navy);
+}
+#resumen .resumen-copy span {
+  color: #596d7a;
+  font-size: 13px;
+  line-height: 1.45;
+}
+#resumen.success {
+  border-color: #cde9dc;
+  border-left-color: var(--green);
+  background: #f4fbf7;
+  color: var(--navy);
+}
+#resumen.success::before { background: var(--green-dark); }

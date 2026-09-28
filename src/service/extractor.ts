@@ -71,6 +71,8 @@ export async function extraerInformacion(
     const hoja = workbook.Sheets[nombreHoja];
     const filas = XLSX.utils.sheet_to_json(hoja, {
       header: 1,
+      range: 0,
+      blankrows: true,
       raw: true,
       defval: ""
     }) as unknown[][];
