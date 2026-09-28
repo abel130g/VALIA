@@ -1,0 +1,203 @@
+import * as fs from "fs";
+import * as path from "path";
+
+import {
+  EmpleadoSIPE,
+  ErrorValidacion
+} from "./normalizador";
+
+// ============================================================
+// TIPOS
+// ============================================================
+
+export type EstadoPlanilla =
+  | "pendiente"
+  | "corregida"
+  | "completada";
+
+export interface PlanillaGuardada {
+  id: string;
+  nombreEmpresa: string;
+  periodo: string;              // "2026-03"
+  nombreArchivo: string;
+  fechaCarga: string;           // ISO
+  estado: EstadoPlanilla;
+  totalEmpleados: number;
+  totalErrores: number;
+  empleados: EmpleadoSIPE[];
+  filas: number[];              // fila original de cada empleado (paralelo a empleados)
+  errores: ErrorValidacion[];   // errores con fila+campo
+}
+
+const CARPETA = path.join(process.cwd(), "uploads");
+
+// ============================================================
+// UTILIDADES
+// ============================================================
+
+function asegurarCarpeta() {
+  if (!fs.existsSync(CARPETA)) {
+    fs.mkdirSync(CARPETA, { recursive: true });
+  }
+}
+
+function rutaPlanilla(id: string): string {
+  return path.join(CARPETA, `${id}.json`);
+}
+
+// ============================================================
+// LISTAR
+// ============================================================
+
+export function listarPlanillas(): PlanillaGuardada[] {
+  asegurarCarpeta();
+
+  const archivos = fs
+    .readdirSync(CARPETA)
+    .filter((nombre) => nombre.endsWith(".json"));
+
+  const planillas: PlanillaGuardada[] = [];
+
+  for (const archivo of archivos) {
+    try {
+      const contenido = fs.readFileSync(
+        path.join(CARPETA, archivo),
+        "utf-8"
+      );
+      planillas.push(JSON.parse(contenido));
+    } catch {
+      // Ignoramos archivos corruptos
+    }
+  }
+
+  // Ordenar por fecha de carga (más recientes primero)
+  planillas.sort((a, b) =>
+    b.fechaCarga.localeCompare(a.fechaCarga)
+  );
+
+  return planillas;
+}
+
+// ============================================================
+// OBTENER
+// ============================================================
+
+export function obtenerPlanilla(
+  id: string
+): PlanillaGuardada | null {
+  asegurarCarpeta();
+
+  const ruta = rutaPlanilla(id);
+
+  if (!fs.existsSync(ruta)) {
+    return null;
+  }
+
+  try {
+    const contenido = fs.readFileSync(ruta, "utf-8");
+    return JSON.parse(contenido);
+  } catch {
+    return null;
+  }
+}
+
+// ============================================================
+// GUARDAR
+// ============================================================
+
+export function guardarPlanilla(
+  planilla: PlanillaGuardada
+): void {
+  asegurarCarpeta();
+
+  fs.writeFileSync(
+    rutaPlanilla(planilla.id),
+    JSON.stringify(planilla, null, 2),
+    "utf-8"
+  );
+}
+
+// ============================================================
+// GENERAR ID
+// ============================================================
+
+export function generarId(
+  nombreEmpresa: string,
+  periodo: string
+): string {
+  asegurarCarpeta();
+
+  const base = `${nombreEmpresa}_${periodo.replace("-", "_")}`;
+
+  // Contar cuántas planillas ya existen con ese prefijo
+  const existentes = fs
+    .readdirSync(CARPETA)
+    .filter(
+      (nombre) =>
+        nombre.startsWith(base) && nombre.endsWith(".json")
+    );
+
+  const siguiente = String(existentes.length + 1).padStart(4, "0");
+
+  return `${base}_${siguiente}`;
+}
+
+// ============================================================
+// ACTUALIZAR EMPLEADO
+// ============================================================
+
+export function actualizarEmpleado(
+  id: string,
+  indice: number,
+  campo: keyof EmpleadoSIPE,
+  valor: unknown
+): PlanillaGuardada | null {
+  const planilla = obtenerPlanilla(id);
+
+  if (!planilla) return null;
+  if (indice < 0 || indice >= planilla.empleados.length) {
+    return null;
+  }
+
+  // Actualizar el campo
+  (planilla.empleados[indice] as any)[campo] = valor;
+
+  guardarPlanilla(planilla);
+  return planilla;
+}
+
+// ============================================================
+// ACTUALIZAR ERRORES (tras revalidar)
+// ============================================================
+
+export function reemplazarErrores(
+  id: string,
+  errores: ErrorValidacion[],
+  estado: EstadoPlanilla
+): PlanillaGuardada | null {
+  const planilla = obtenerPlanilla(id);
+  if (!planilla) return null;
+
+  planilla.errores = errores;
+  planilla.totalErrores = errores.length;
+  planilla.estado = estado;
+
+  guardarPlanilla(planilla);
+  return planilla;
+}
+// ============================================================
+// ELIMINAR
+// ============================================================
+
+export function eliminarPlanilla(id: string): boolean {
+  asegurarCarpeta();
+
+  const ruta = rutaPlanilla(id);
+
+  if (!fs.existsSync(ruta)) {
+    return false;
+  }
+
+  fs.unlinkSync(ruta);
+  return true;
+}
