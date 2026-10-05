@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Iniciar sesión · VALIA</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script src="login.js" defer></script>
+  </head>
+  <body class="login-body">
+    <div class="login-card">
+      <img
+        src="assets/valia2.png"
+        alt="VALIA"
+        class="login-logo"
+      />
+      <h1>Iniciar sesión</h1>
+      <p class="login-intro">Accede con tu cuenta de empresa.</p>
+
+      <form id="login-form">
+        <label>
+          Correo
+          <input
+            id="email"
+            type="email"
+            autocomplete="username"
+            required
+          />
+        </label>
+        <label>
+          Contraseña
+          <input
+            id="password"
+            type="password"
+            autocomplete="current-password"
+            required
+          />
+        </label>
+
+        <button id="submit" type="submit" class="primary">
+          Entrar
+        </button>
+      </form>
+
+      <div id="status" class="status" role="status" hidden></div>
+    </div>
+  </body>
+</html>
