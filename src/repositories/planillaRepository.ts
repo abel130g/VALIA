@@ -13,6 +13,22 @@ export interface NuevaPlanilla {
   periodoAnio?: number;
 }
 
+export interface DatosPatronalesIniciales {
+  razonSocialReportada?: string;
+  rucReportado?: string;
+  dvReportado?: string;
+  numeroPatronalReportado?: string;
+  periodoReportado?: string;
+  datosAdicionales?: unknown;
+}
+
+export interface ResultadoInicial {
+  totalRegistros: number;
+  registrosValidos: number;
+  registrosConError: number;
+  totalAdvertencias?: number;
+}
+
 export interface NuevoRegistro {
   numeroFila?: number;
   tipoDocumento?: string;
@@ -176,7 +192,9 @@ export async function actualizarRegistro(
 export async function guardarPlanillaCompleta(
   p: NuevaPlanilla,
   registros: NuevoRegistro[],
-  codigoEstadoFinal: string
+  codigoEstadoFinal: string,
+  datosPatronales?: DatosPatronalesIniciales,
+  resultado?: ResultadoInicial
 ): Promise<string> {
   const client = await pool.connect();
   try {
@@ -219,6 +237,35 @@ export async function guardarPlanillaCompleta(
       );
     }
 
+    if (datosPatronales) {
+      await client.query(
+        `INSERT INTO valia.datos_patronales_reportados
+           (planilla_id, razon_social_reportada, ruc_reportado, dv_reportado,
+            numero_patronal_reportado, periodo_reportado, datos_adicionales)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          id,
+          datosPatronales.razonSocialReportada ?? null,
+          datosPatronales.rucReportado ?? null,
+          datosPatronales.dvReportado ?? null,
+          datosPatronales.numeroPatronalReportado ?? null,
+          datosPatronales.periodoReportado ?? null,
+          datosPatronales.datosAdicionales === undefined
+            ? null
+            : JSON.stringify(datosPatronales.datosAdicionales),
+        ]
+      );
+    }
+
+    await client.query(
+      `INSERT INTO valia.eventos_planilla
+         (planilla_id, usuario_organizacion_id, organizacion_id,
+          tipo_actor, tipo_evento, estado_nuevo_id, descripcion)
+       VALUES ($1, $2, $3, 'USUARIO', 'PLANILLA_CARGADA', $4,
+               'Planilla recibida y registrada en VALIA.')`,
+      [id, p.usuarioOrganizacionId, p.organizacionId, estadoInicial]
+    );
+
     const fin = await client.query(
       "SELECT id FROM valia.estados_planilla WHERE codigo = $1",
       [codigoEstadoFinal]
@@ -229,13 +276,32 @@ export async function guardarPlanillaCompleta(
       "UPDATE valia.planillas SET estado_id = $2, fecha_actualizacion = NOW() WHERE id = $1",
       [id, fin.rows[0].id]
     );
-    await client.query(
-      `INSERT INTO valia.eventos_planilla
-         (planilla_id, usuario_organizacion_id, tipo_actor, tipo_evento,
-          estado_anterior_id, estado_nuevo_id)
-       VALUES ($1, $2, 'USUARIO', 'CAMBIO_ESTADO', $3, $4)`,
-      [id, p.usuarioOrganizacionId, estadoInicial, fin.rows[0].id]
-    );
+    if (fin.rows[0].id !== estadoInicial) {
+      await client.query(
+        `INSERT INTO valia.eventos_planilla
+           (planilla_id, usuario_organizacion_id, organizacion_id, tipo_actor, tipo_evento,
+            estado_anterior_id, estado_nuevo_id, descripcion)
+         VALUES ($1, $2, $3, 'USUARIO', 'CAMBIO_ESTADO', $4, $5,
+                 'Estado actualizado tras el procesamiento inicial.')`,
+        [id, p.usuarioOrganizacionId, p.organizacionId, estadoInicial, fin.rows[0].id]
+      );
+    }
+
+    if (resultado) {
+      await client.query(
+        `INSERT INTO valia.resultado_planilla
+           (planilla_id, numero_version, total_registros, registros_validos,
+            registros_con_error, total_advertencias, fecha_inicio, fecha_fin)
+         VALUES ($1, 1, $2, $3, $4, $5, NOW(), NOW())`,
+        [
+          id,
+          resultado.totalRegistros,
+          resultado.registrosValidos,
+          resultado.registrosConError,
+          resultado.totalAdvertencias ?? 0,
+        ]
+      );
+    }
 
     await client.query("COMMIT");
     return id;

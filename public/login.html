@@ -3,46 +3,93 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
     <title>Iniciar sesión · VALIA</title>
     <link rel="stylesheet" href="styles.css" />
     <script src="login.js" defer></script>
   </head>
   <body class="login-body">
-    <div class="login-card">
-      <img
-        src="assets/valia2.png"
-        alt="VALIA"
-        class="login-logo"
-      />
-      <h1>Iniciar sesión</h1>
-      <p class="login-intro">Accede con tu cuenta de empresa.</p>
+    <main class="login-shell">
+      <section class="login-brand" aria-label="VALIA">
+        <div class="login-brand-top">
+          <img src="assets/valia2.png" alt="VALIA" class="login-logo" />
+          <span class="login-brand-rule" aria-hidden="true"></span>
+          <p>Validación Inteligente Automatizada</p>
+        </div>
 
-      <form id="login-form">
-        <label>
-          Correo
-          <input
-            id="email"
-            type="email"
-            autocomplete="username"
-            required
-          />
-        </label>
-        <label>
-          Contraseña
-          <input
-            id="password"
-            type="password"
-            autocomplete="current-password"
-            required
-          />
-        </label>
+        <div class="login-brand-copy">
+          <span class="eyebrow login-eyebrow">ACCESO SEGURO</span>
+          <h1>Planillas más claras.<br /><span>Procesos más seguros.</span></h1>
+          <p>Accede al espacio de tu organización para cargar, revisar y dar seguimiento a las planillas procesadas por VALIA.</p>
+        </div>
 
-        <button id="submit" type="submit" class="primary">
-          Entrar
-        </button>
-      </form>
+        <div class="login-brand-footer">
+          <span class="login-dot" aria-hidden="true"></span>
+          Sesión protegida y asociada a tu organización
+        </div>
+      </section>
 
-      <div id="status" class="status" role="status" hidden></div>
-    </div>
+      <section class="login-panel">
+        <div class="login-card">
+          <div class="login-card-heading">
+            <span class="login-kicker">PORTAL VALIA</span>
+            <h2>Iniciar sesión</h2>
+            <p>Ingresa con las credenciales asignadas a tu cuenta de empresa.</p>
+          </div>
+
+          <form id="login-form" class="login-form" novalidate>
+            <div class="login-field">
+              <label for="email">Correo electrónico</label>
+              <div class="login-input-wrap">
+                <span class="login-input-icon" aria-hidden="true">@</span>
+                <input
+                  id="email"
+                  name="email"
+                  type="email"
+                  inputmode="email"
+                  autocomplete="username"
+                  placeholder="usuario@empresa.com"
+                  maxlength="255"
+                  required
+                />
+              </div>
+            </div>
+
+            <div class="login-field">
+              <div class="login-label-row">
+                <label for="password">Contraseña</label>
+              </div>
+              <div class="login-input-wrap">
+                <span class="login-input-icon" aria-hidden="true">••</span>
+                <input
+                  id="password"
+                  name="password"
+                  type="password"
+                  autocomplete="current-password"
+                  placeholder="Ingresa tu contraseña"
+                  maxlength="128"
+                  required
+                />
+                <button id="toggle-password" class="login-password-toggle" type="button" aria-label="Mostrar contraseña">Mostrar</button>
+              </div>
+            </div>
+
+            <div id="status" class="status login-status" role="status" aria-live="polite" hidden></div>
+
+            <button id="submit" type="submit" class="primary login-submit">
+              <span class="login-submit-text">Entrar a VALIA</span>
+              <span class="login-submit-arrow" aria-hidden="true">→</span>
+            </button>
+          </form>
+
+          <div class="login-help">
+            <strong>¿No puedes acceder?</strong>
+            <span>Verifica tu correo institucional o contacta al administrador de tu organización.</span>
+          </div>
+        </div>
+
+        <p class="login-legal">VALIA · Validación Inteligente Automatizada</p>
+      </section>
+    </main>
   </body>
 </html>

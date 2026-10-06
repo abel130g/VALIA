@@ -34,23 +34,24 @@ import {
 
 import { generarExcelSIPE } from "./service/generarexcel";
 
-import {
-  guardarPlanilla,
-  obtenerPlanilla,
-  listarPlanillas,
-  actualizarEmpleado,
-  reemplazarErrores,
-  actualizarVerificacionCSS,
-  eliminarPlanilla,
-  PlanillaGuardada
-} from "./service/almacen";
+import { pool } from "./db/pool";
+
+import type { PlanillaGuardada } from "./service/almacen";
 
 import {
   guardarPlanillaProcesada,
-  sincronizarEmpleado,
   sincronizarEstado,
   eliminarPlanillaPersistida,
 } from "./repositories/persistenciaplanilla";
+
+import {
+  listarPlanillasApp,
+  obtenerPlanillaApp,
+  guardarMetadatosPlanillaApp,
+  actualizarRegistrosValidadosApp,
+  actualizarResultadoPlanillaApp,
+  registrarEventoPlanillaApp,
+} from "./repositories/planillaAppRepository";
 
 const app = express();
 
@@ -89,7 +90,7 @@ function responderError(res: express.Response, error: unknown) {
   });
 }
 
-/** Recalcula las cuotas obreras de una planilla guardada. */
+/** Recalcula las cuotas obreras y actualiza el snapshot en memoria. */
 function recalcularCSS(planilla: PlanillaGuardada) {
   const resumen = verificarPlanilla(
     planilla.empleados,
@@ -97,7 +98,8 @@ function recalcularCSS(planilla: PlanillaGuardada) {
     planilla.filas
   );
 
-  actualizarVerificacionCSS(planilla.id, resumen.verificaciones, resumen.totalAnomalias);
+  planilla.verificacionCSS = resumen.verificaciones;
+  planilla.totalAnomalias = resumen.totalAnomalias;
   return resumen;
 }
 
@@ -131,6 +133,16 @@ const upload = multer({
 
 app.get("/test", (req, res) => {
   res.json({ exitoso: true, mensaje: "API funcionando correctamente" });
+});
+
+app.get("/api/health/db", async (req, res) => {
+  try {
+    await pool.query("SELECT 1");
+    res.json({ exitoso: true, database: "connected" });
+  } catch (error) {
+    console.error("Error de conexión con PostgreSQL:", error);
+    res.status(503).json({ exitoso: false, database: "unavailable" });
+  }
 });
 
 // ============================================================
@@ -239,7 +251,7 @@ app.post("/api/planillas", (req, res) => {
       const resumenCSS = verificarPlanilla(empleados, estandar.declarados, filas);
 
       // ---------------------------------------------
-      // GUARDAR EN ALMACÉN (JSON en disco)
+      // IDENTIFICADOR DE LA PLANILLA
       // ---------------------------------------------
       const id = randomUUID();
 
@@ -264,24 +276,20 @@ app.post("/api/planillas", (req, res) => {
         camposInferidos: estandar.camposInferidos
       };
 
-      guardarPlanilla(planilla);
-
       // ---------------------------------------------
-      // GUARDAR EN POSTGRESQL (best-effort, no bloquea)
+      // POSTGRESQL ES LA FUENTE DE VERDAD
+      // Si la persistencia falla, la operación no se considera exitosa.
       // ---------------------------------------------
-      try {
-        await guardarPlanillaProcesada({
-          idAlmacen: id,
-          organizacionId: req.sesion!.organizacionId,
-          usuarioOrganizacionId: req.sesion!.usuarioOrganizacionId,
-          empleados: validados,
-          nombreArchivo: req.file.originalname,
-          buffer: req.file.buffer,
-          periodo: estandar.periodo,
-        });
-      } catch (e) {
-        console.error("[VALIA] No se pudo guardar en PostgreSQL:", e);
-      }
+      await guardarPlanillaProcesada({
+        idAlmacen: id,
+        organizacionId: req.sesion!.organizacionId,
+        usuarioOrganizacionId: req.sesion!.usuarioOrganizacionId,
+        empleados: validados,
+        nombreArchivo: req.file.originalname,
+        buffer: req.file.buffer,
+        periodo: estandar.periodo,
+        snapshot: planilla,
+      });
 
       if (estandar.camposInferidos.length > 0) {
         console.log(`[VALIA] ${id}: ${estandar.camposInferidos.length} campos completados por el sistema.`);
@@ -332,46 +340,39 @@ app.post("/api/planillas", (req, res) => {
 });
 
 // ============================================================
-// LISTAR PLANILLAS (filtrado por organización)
+// LISTAR PLANILLAS (PostgreSQL, filtrado por organización)
 // ============================================================
 
-app.get("/api/planillas", (req, res) => {
+app.get("/api/planillas", async (req, res) => {
   try {
-    const organizacionId = req.sesion!.organizacionId;
-
-    const planillas = listarPlanillas()
-      .filter((p) => p.organizacionId === organizacionId)
-      .map((p) => ({
-        id: p.id,
-        nombreEmpresa: p.nombreEmpresa,
-        periodo: p.periodo,
-        nombreArchivo: p.nombreArchivo,
-        fechaCarga: p.fechaCarga,
-        estado: p.estado,
-        totalEmpleados: p.totalEmpleados,
-        totalErrores: p.totalErrores,
-        totalAnomalias: p.totalAnomalias ?? 0
-      }));
-
+    const planillas = await listarPlanillasApp(req.sesion!.organizacionId);
     res.json({ exitoso: true, planillas });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error listando planillas:", error);
     res.status(500).json({ exitoso: false, mensaje: "Error listando planillas." });
   }
 });
 
 // ============================================================
-// DETALLE DE UNA PLANILLA (filtrado por organización)
+// DETALLE DE UNA PLANILLA (PostgreSQL + organización)
 // ============================================================
 
-app.get("/api/planillas/:id", (req, res) => {
-  const planilla = obtenerPlanilla(req.params.id);
+app.get("/api/planillas/:id", async (req, res) => {
+  try {
+    const planilla = await obtenerPlanillaApp(
+      req.params.id,
+      req.sesion!.organizacionId
+    );
 
-  if (!planilla || planilla.organizacionId !== req.sesion!.organizacionId) {
-    return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
+    if (!planilla) {
+      return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
+    }
+
+    res.json({ exitoso: true, planilla });
+  } catch (error) {
+    console.error("Error obteniendo planilla:", error);
+    res.status(500).json({ exitoso: false, mensaje: "No se pudo consultar la planilla." });
   }
-
-  res.json({ exitoso: true, planilla });
 });
 
 // ============================================================
@@ -379,106 +380,106 @@ app.get("/api/planillas/:id", (req, res) => {
 // ============================================================
 
 app.patch("/api/planillas/:id/empleados/:indice", express.json(), async (req, res) => {
-  const id = req.params.id;
-  const indice = Number(req.params.indice);
-  const { campo, valor } = req.body || {};
-
-  if (!campo) {
-    return res.status(400).json({ exitoso: false, mensaje: "Falta el campo a actualizar." });
-  }
-
-  const planilla = obtenerPlanilla(id);
-  if (!planilla || planilla.organizacionId !== req.sesion!.organizacionId) {
-    return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
-  }
-
-  if (!Number.isInteger(indice) || indice < 0 || indice >= planilla.empleados.length) {
-    return res.status(400).json({ exitoso: false, mensaje: "Índice de empleado inválido." });
-  }
-
-  // Coerción según el campo
-  let valorFinal: unknown = valor;
-
-  const camposNumericos: (keyof EmpleadoSIPE)[] = [
-    "sueldo", "horasExtras", "impuestoSobreRenta", "decimoTercerMes",
-    "vacaciones", "comisiones", "bonificaciones", "combustible",
-    "dieta", "salarioEnEspecie", "viaticos", "gastoRepresentacion",
-    "impuestoSobreRentaGastoRepresentacion",
-    "decimoTercerMesGastoRepresentacion", "primasProduccion",
-    "dividendo", "participacionBeneficioIngresos",
-    "gratificacionAguinaldo", "preaviso", "indemnizacion"
-  ];
-
-  const camposTexto = [
-    "tipoDocumento", "numeroDocumento", "numeroSeguroSocial", "nombre", "apellido"
-  ];
-
-  if (
-    ![...camposNumericos, ...camposTexto].includes(campo) ||
-    !(valor === null || typeof valor === "string" || typeof valor === "number")
-  ) {
-    return res.status(400).json({ exitoso: false, mensaje: "Campo o valor no permitido." });
-  }
-
-  if (camposNumericos.includes(campo as keyof EmpleadoSIPE)) {
-    valorFinal = numero(valor);
-  } else if (campo === "tipoDocumento") {
-    valorFinal = canonizarTipoDocumento(valor);
-  } else {
-    valorFinal = String(valor ?? "").trim();
-  }
-
-  actualizarEmpleado(id, indice, campo as keyof EmpleadoSIPE, valorFinal);
-
-  // Revalidar TODA la planilla
-  const actualizada = obtenerPlanilla(id)!;
-  const estadoPrevio = actualizada.estado;
-
-  const normalizados: EmpleadoNormalizado[] = actualizada.empleados.map((emp, i) => ({
-    id: `empleado-${i}`,
-    fila: actualizada.filas[i] ?? i + 1,
-    empleado: emp
-  }));
-
-  const validados = validarEmpleados(normalizados);
-  const errores = validados.flatMap((v) => v.errores);
-
-  const nuevoEstado =
-    errores.length === 0
-      ? actualizada.estado === "completada"
-        ? "completada"
-        : "corregida"
-      : "pendiente";
-
-  reemplazarErrores(id, errores, nuevoEstado);
-
-  // Sincronizar con PostgreSQL (best-effort)
   try {
-    await sincronizarEmpleado(
-      id,
-      actualizada.filas[indice] ?? indice + 1,
-      actualizada.empleados[indice],
-      validados[indice]?.valido ?? false
-    );
+    const id = req.params.id;
+    const indice = Number(req.params.indice);
+    const { campo, valor } = req.body || {};
 
+    if (!campo) {
+      return res.status(400).json({ exitoso: false, mensaje: "Falta el campo a actualizar." });
+    }
+
+    const planilla = await obtenerPlanillaApp(id, req.sesion!.organizacionId);
+    if (!planilla) {
+      return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
+    }
+
+    if (!Number.isInteger(indice) || indice < 0 || indice >= planilla.empleados.length) {
+      return res.status(400).json({ exitoso: false, mensaje: "Índice de empleado inválido." });
+    }
+
+    let valorFinal: unknown = valor;
+
+    const camposNumericos: (keyof EmpleadoSIPE)[] = [
+      "sueldo", "horasExtras", "impuestoSobreRenta", "decimoTercerMes",
+      "vacaciones", "comisiones", "bonificaciones", "combustible",
+      "dieta", "salarioEnEspecie", "viaticos", "gastoRepresentacion",
+      "impuestoSobreRentaGastoRepresentacion",
+      "decimoTercerMesGastoRepresentacion", "primasProduccion",
+      "dividendo", "participacionBeneficioIngresos",
+      "gratificacionAguinaldo", "preaviso", "indemnizacion"
+    ];
+
+    const camposTexto = [
+      "tipoDocumento", "numeroDocumento", "numeroSeguroSocial", "nombre", "apellido"
+    ];
+
+    if (
+      ![...camposNumericos, ...camposTexto].includes(campo) ||
+      !(valor === null || typeof valor === "string" || typeof valor === "number")
+    ) {
+      return res.status(400).json({ exitoso: false, mensaje: "Campo o valor no permitido." });
+    }
+
+    if (camposNumericos.includes(campo as keyof EmpleadoSIPE)) {
+      valorFinal = numero(valor);
+    } else if (campo === "tipoDocumento") {
+      valorFinal = canonizarTipoDocumento(valor);
+    } else {
+      valorFinal = String(valor ?? "").trim();
+    }
+
+    (planilla.empleados[indice] as any)[campo] = valorFinal;
+
+    const estadoPrevio = planilla.estado;
+    const normalizados: EmpleadoNormalizado[] = planilla.empleados.map((emp, i) => ({
+      id: `empleado-${i}`,
+      fila: planilla.filas[i] ?? i + 1,
+      empleado: emp
+    }));
+
+    const validados = validarEmpleados(normalizados);
+    const errores = validados.flatMap((v) => v.errores);
+
+    const nuevoEstado =
+      errores.length === 0
+        ? estadoPrevio === "completada"
+          ? "completada"
+          : "corregida"
+        : "pendiente";
+
+    planilla.errores = errores;
+    planilla.totalErrores = errores.length;
+    planilla.estado = nuevoEstado;
+
+    const resumenCSS = recalcularCSS(planilla);
+
+    // PostgreSQL es la única fuente persistente de la edición.
+    await actualizarRegistrosValidadosApp(id, validados);
     if (nuevoEstado !== estadoPrevio) {
       await sincronizarEstado(id, nuevoEstado, req.sesion!.usuarioOrganizacionId);
     }
-  } catch (e) {
-    console.error("[VALIA] No se pudo sincronizar con PostgreSQL:", e);
+    await guardarMetadatosPlanillaApp(planilla);
+    await actualizarResultadoPlanillaApp(planilla);
+    await registrarEventoPlanillaApp({
+      planillaId: id,
+      usuarioOrganizacionId: req.sesion!.usuarioOrganizacionId,
+      organizacionId: req.sesion!.organizacionId,
+      tipoEvento: "CAMPO_CORREGIDO",
+      descripcion: "Se actualizó un campo de un registro de la planilla.",
+      metadata: { fila: planilla.filas[indice] ?? indice + 1, campo },
+    });
+
+    res.json({
+      exitoso: true,
+      planilla,
+      totalErrores: errores.length,
+      totalAnomalias: resumenCSS.totalAnomalias
+    });
+  } catch (error) {
+    console.error("Error actualizando empleado:", error);
+    res.status(500).json({ exitoso: false, mensaje: "No se pudo actualizar el registro." });
   }
-
-  // Recalcular CSS tras la edición (por si cambió el sueldo)
-  const resumenCSS = recalcularCSS(obtenerPlanilla(id)!);
-
-  const final = obtenerPlanilla(id)!;
-
-  res.json({
-    exitoso: true,
-    planilla: final,
-    totalErrores: errores.length,
-    totalAnomalias: resumenCSS.totalAnomalias
-  });
 });
 
 // ============================================================
@@ -486,117 +487,153 @@ app.patch("/api/planillas/:id/empleados/:indice", express.json(), async (req, re
 // ============================================================
 
 app.post("/api/planillas/:id/marcar-corregida", async (req, res) => {
-  const id = req.params.id;
-  const planilla = obtenerPlanilla(id);
-
-  if (!planilla || planilla.organizacionId !== req.sesion!.organizacionId) {
-    return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
-  }
-
-  const normalizados: EmpleadoNormalizado[] = planilla.empleados.map((emp, i) => ({
-    id: `empleado-${i}`,
-    fila: planilla.filas[i] ?? i + 1,
-    empleado: emp
-  }));
-
-  const validados = validarEmpleados(normalizados);
-  const errores = validados.flatMap((v) => v.errores);
-
-  if (errores.length > 0) {
-    reemplazarErrores(id, errores, "pendiente");
-    return res.status(400).json({
-      exitoso: false,
-      mensaje: `Todavía hay ${errores.length} errores pendientes. Corrígelos antes de marcar como corregida.`,
-      totalErrores: errores.length
-    });
-  }
-
-  reemplazarErrores(id, [], "corregida");
-
   try {
-    await sincronizarEstado(id, "corregida", req.sesion!.usuarioOrganizacionId);
-  } catch (e) {
-    console.error("[VALIA] No se pudo sincronizar con PostgreSQL:", e);
+    const id = req.params.id;
+    const planilla = await obtenerPlanillaApp(id, req.sesion!.organizacionId);
+
+    if (!planilla) {
+      return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
+    }
+
+    const estadoPrevio = planilla.estado;
+    const normalizados: EmpleadoNormalizado[] = planilla.empleados.map((emp, i) => ({
+      id: `empleado-${i}`,
+      fila: planilla.filas[i] ?? i + 1,
+      empleado: emp
+    }));
+
+    const validados = validarEmpleados(normalizados);
+    const errores = validados.flatMap((v) => v.errores);
+
+    planilla.errores = errores;
+    planilla.totalErrores = errores.length;
+
+    if (errores.length > 0) {
+      planilla.estado = "pendiente";
+      recalcularCSS(planilla);
+      await actualizarRegistrosValidadosApp(id, validados);
+      if (estadoPrevio !== "pendiente") {
+        await sincronizarEstado(id, "pendiente", req.sesion!.usuarioOrganizacionId);
+      }
+      await guardarMetadatosPlanillaApp(planilla);
+      await actualizarResultadoPlanillaApp(planilla);
+
+      return res.status(400).json({
+        exitoso: false,
+        mensaje: `Todavía hay ${errores.length} errores pendientes. Corrígelos antes de marcar como corregida.`,
+        totalErrores: errores.length
+      });
+    }
+
+    planilla.estado = "corregida";
+    recalcularCSS(planilla);
+    await actualizarRegistrosValidadosApp(id, validados);
+    if (estadoPrevio !== "corregida") {
+      await sincronizarEstado(id, "corregida", req.sesion!.usuarioOrganizacionId);
+    }
+    await guardarMetadatosPlanillaApp(planilla);
+    await actualizarResultadoPlanillaApp(planilla);
+    await registrarEventoPlanillaApp({
+      planillaId: id,
+      usuarioOrganizacionId: req.sesion!.usuarioOrganizacionId,
+      organizacionId: req.sesion!.organizacionId,
+      tipoEvento: "PLANILLA_CORREGIDA",
+      descripcion: "La planilla fue revalidada sin errores pendientes.",
+    });
+
+    res.json({ exitoso: true, planilla });
+  } catch (error) {
+    console.error("Error marcando planilla como corregida:", error);
+    res.status(500).json({ exitoso: false, mensaje: "No se pudo actualizar el estado de la planilla." });
   }
-
-  recalcularCSS(obtenerPlanilla(id)!);
-
-  const final = obtenerPlanilla(id)!;
-  res.json({ exitoso: true, planilla: final });
 });
 
 // ============================================================
 // DESCARGAR EXCEL
 // ============================================================
 
-app.get("/api/planillas/:id/descargar", (req, res) => {
-  const id = req.params.id;
-  const planilla = obtenerPlanilla(id);
+app.get("/api/planillas/:id/descargar", async (req, res) => {
+  try {
+    const id = req.params.id;
+    const planilla = await obtenerPlanillaApp(id, req.sesion!.organizacionId);
 
-  if (!planilla || planilla.organizacionId !== req.sesion!.organizacionId) {
-    return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
-  }
-
-  // Revalidar antes de cada descarga
-  const erroresActuales = validarEmpleados(
-    planilla.empleados.map((empleado, i) => ({
-      id: `empleado-${i}`,
-      fila: planilla.filas[i] ?? i + 1,
-      empleado
-    }))
-  ).flatMap((e) => e.errores);
-
-  if (erroresActuales.length > 0 || planilla.estado === "pendiente") {
-    if (erroresActuales.length) {
-      reemplazarErrores(id, erroresActuales, "pendiente");
+    if (!planilla) {
+      return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
     }
-    return res.status(400).json({
-      exitoso: false,
-      mensaje: "Revisa y corrige los errores antes de descargar.",
-      errores: erroresActuales
+
+    const validados = validarEmpleados(
+      planilla.empleados.map((empleado, i) => ({
+        id: `empleado-${i}`,
+        fila: planilla.filas[i] ?? i + 1,
+        empleado
+      }))
+    );
+    const erroresActuales = validados.flatMap((e) => e.errores);
+
+    if (erroresActuales.length > 0 || planilla.estado === "pendiente" || planilla.estado === "rechazada") {
+      const estadoPrevio = planilla.estado;
+      planilla.errores = erroresActuales;
+      planilla.totalErrores = erroresActuales.length;
+      if (erroresActuales.length > 0) planilla.estado = "pendiente";
+
+      recalcularCSS(planilla);
+      await actualizarRegistrosValidadosApp(id, validados);
+      if (planilla.estado !== estadoPrevio) {
+        await sincronizarEstado(id, planilla.estado, req.sesion!.usuarioOrganizacionId);
+      }
+      await guardarMetadatosPlanillaApp(planilla);
+      await actualizarResultadoPlanillaApp(planilla);
+
+      return res.status(400).json({
+        exitoso: false,
+        mensaje: "Revisa y corrige los errores antes de descargar.",
+        errores: erroresActuales
+      });
+    }
+
+    const resumenCSS = recalcularCSS(planilla);
+    await guardarMetadatosPlanillaApp(planilla);
+    await actualizarResultadoPlanillaApp(planilla);
+    await registrarEventoPlanillaApp({
+      planillaId: id,
+      usuarioOrganizacionId: req.sesion!.usuarioOrganizacionId,
+      organizacionId: req.sesion!.organizacionId,
+      tipoEvento: "ARCHIVO_DESCARGADO",
+      descripcion: "Se generó y descargó el archivo de salida SIPE.",
     });
+
+    const buffer = generarExcelSIPE(planilla.empleados, resumenCSS.verificaciones);
+
+    const nombreBase = planilla.nombreArchivo.replace(/\.[^/.]+$/, "");
+    const nombreSeguro = nombreBase.replace(/[^a-zA-Z0-9._-]/g, "_");
+
+    res.setHeader("Content-Disposition", `attachment; filename="Extraccion_${nombreSeguro}.xlsx"`);
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("X-Planilla-Id", id);
+
+    return res.status(200).send(buffer);
+  } catch (error) {
+    console.error("Error descargando planilla:", error);
+    res.status(500).json({ exitoso: false, mensaje: "No se pudo generar la descarga." });
   }
-
-  const verificaciones = planilla.declarados
-    ? recalcularCSS(planilla).verificaciones
-    : undefined;
-
-  const buffer = generarExcelSIPE(planilla.empleados, verificaciones);
-
-  const nombreBase = planilla.nombreArchivo.replace(/\.[^/.]+$/, "");
-  const nombreSeguro = nombreBase.replace(/[^a-zA-Z0-9._-]/g, "_");
-
-  res.setHeader("Content-Disposition", `attachment; filename="Extraccion_${nombreSeguro}.xlsx"`);
-  res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-  res.setHeader("X-Planilla-Id", id);
-
-  return res.status(200).send(buffer);
 });
 
 // ============================================================
 // ELIMINAR PLANILLA
 // ============================================================
-// IMPORTANTE: Esta ruta debe ir ANTES del error handler global.
 
 app.delete("/api/planillas/:id", async (req, res) => {
-  const id = req.params.id;
-
-  const planilla = obtenerPlanilla(id);
-  if (!planilla || planilla.organizacionId !== req.sesion!.organizacionId) {
-    return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
-  }
-
   try {
-    eliminarPlanilla(id);
+    const id = req.params.id;
+    const planilla = await obtenerPlanillaApp(id, req.sesion!.organizacionId);
 
-    try {
-      await eliminarPlanillaPersistida(id);
-    } catch (e) {
-      console.error("[VALIA] No se pudo eliminar de PostgreSQL:", e);
+    if (!planilla) {
+      return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
     }
 
+    await eliminarPlanillaPersistida(id);
     res.json({ exitoso: true, mensaje: "Planilla eliminada correctamente." });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error eliminando planilla:", error);
     res.status(500).json({ exitoso: false, mensaje: "No se pudo eliminar la planilla." });
   }

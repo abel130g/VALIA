@@ -6,17 +6,109 @@ let busqueda = '';
 function estadoLabel(estado) {
   return {
     pendiente: { texto: 'Pendiente', clase: 'warning'},
-    corregida: { texto: 'Corregida', clase: 'success'},
-    completada: { texto: 'Completada', clase: 'success'}
-  }[estado] || { texto: estado, clase: ''};
+    corregida: { texto: 'Corregida', clase: 'info'},
+    completada: { texto: 'Completada', clase: 'success'},
+    rechazada: { texto: 'Rechazada', clase: 'error'}
+  }[estado] || { texto: estado || 'Sin estado', clase: ''};
 }
 
 function fechaBonita(iso) {
   const d = new Date(iso);
-  return d.toLocaleString('es', {
-    day: '2-digit', month: '2-digit', year: 'numeric',
+  if (Number.isNaN(d.getTime())) return 'Fecha no disponible';
+  return d.toLocaleString('es-PA', {
+    day: '2-digit', month: 'short', year: 'numeric',
     hour: '2-digit', minute: '2-digit'
   });
+}
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+
+function actualizarResumen() {
+  const conteos = {
+    total: todas.length,
+    pendiente: todas.filter(p => p.estado === 'pendiente').length,
+    corregida: todas.filter(p => p.estado === 'corregida').length,
+    completada: todas.filter(p => p.estado === 'completada').length,
+    rechazada: todas.filter(p => p.estado === 'rechazada').length,
+  };
+
+  $('metric-total').textContent = conteos.total;
+  $('metric-pendiente').textContent = conteos.pendiente;
+  $('metric-corregida').textContent = conteos.corregida;
+  $('metric-completada').textContent = conteos.completada;
+
+  $('filter-total').textContent = conteos.total;
+  $('filter-pendiente').textContent = conteos.pendiente;
+  $('filter-corregida').textContent = conteos.corregida;
+  $('filter-completada').textContent = conteos.completada;
+  $('filter-rechazada').textContent = conteos.rechazada;
+
+  actualizarAtencion(conteos);
+}
+
+function actualizarAtencion(conteos) {
+  const card = $('attention-card');
+  const pendientes = todas.filter(p => p.estado === 'pendiente');
+  const rechazadas = todas.filter(p => p.estado === 'rechazada');
+  const total = pendientes.length + rechazadas.length;
+
+  card.hidden = total === 0;
+  if (total === 0) return;
+
+  const primera = pendientes[0] || rechazadas[0];
+  const titulo = $('attention-title');
+  const copy = $('attention-copy');
+  const action = $('attention-action');
+
+  if (pendientes.length > 0 && rechazadas.length > 0) {
+    titulo.textContent = `${total} planillas requieren tu atención`;
+    copy.textContent = `${pendientes.length} pendiente${pendientes.length === 1 ? '' : 's'} y ${rechazadas.length} rechazada${rechazadas.length === 1 ? '' : 's'}. Revisa su estado antes de continuar.`;
+  } else if (pendientes.length > 0) {
+    titulo.textContent = pendientes.length === 1
+      ? '1 planilla requiere tu atención'
+      : `${pendientes.length} planillas requieren tu atención`;
+    copy.textContent = 'Revisa las inconsistencias detectadas antes de continuar con el procesamiento.';
+  } else {
+    titulo.textContent = rechazadas.length === 1
+      ? '1 planilla fue rechazada'
+      : `${rechazadas.length} planillas fueron rechazadas`;
+    copy.textContent = 'Consulta el detalle para conocer el motivo y determinar el siguiente paso.';
+  }
+
+  action.href = `revision.html?id=${encodeURIComponent(primera.id)}`;
+  action.innerHTML = primera.estado === 'pendiente'
+    ? 'Revisar pendiente <span aria-hidden="true">→</span>'
+    : 'Ver planilla <span aria-hidden="true">→</span>';
+}
+
+function renderizarVacio(hayResultados) {
+  const empty = $('empty');
+  const action = $('empty-action');
+  empty.hidden = hayResultados;
+  if (hayResultados) return;
+
+  if (todas.length === 0) {
+    $('empty-title').textContent = 'Todavía no hay planillas.';
+    $('empty-copy').textContent = 'Carga tu primera planilla para comenzar a construir el historial de tu organización.';
+    action.hidden = false;
+  } else {
+    $('empty-title').textContent = 'No encontramos coincidencias.';
+    $('empty-copy').textContent = 'Prueba otro término de búsqueda o cambia el filtro seleccionado.';
+    action.hidden = true;
+  }
+}
+
+function iconoDocumento() {
+  return `
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+      <path d="M6 2h9l5 5v15H6z"></path>
+      <path d="M14 2v6h6"></path>
+      <path d="M9 13h6M9 17h6"></path>
+    </svg>`;
 }
 
 function renderizar() {
@@ -28,49 +120,56 @@ function renderizar() {
     if (busqueda) {
       const q = busqueda.toLowerCase();
       return (
-        p.nombreArchivo.toLowerCase().includes(q) ||
-        p.nombreEmpresa.toLowerCase().includes(q) ||
-        p.id.toLowerCase().includes(q)
+        String(p.nombreArchivo || '').toLowerCase().includes(q) ||
+        String(p.nombreEmpresa || '').toLowerCase().includes(q) ||
+        String(p.id || '').toLowerCase().includes(q)
       );
     }
     return true;
   });
 
-  $('empty').hidden = filtradas.length !== 0;
+  renderizarVacio(filtradas.length !== 0);
 
   for (const p of filtradas) {
-    const { texto, clase, icono } = estadoLabel(p.estado);
-    const card = document.createElement('div');
+    const { texto, clase } = estadoLabel(p.estado);
+    const card = document.createElement('article');
     card.className = 'planilla-card';
-const botones = [];
-if (p.estado === 'pendiente') {
-  botones.push(`<a class="primary" href="revision.html?id=${encodeURIComponent(p.id)}">Revisar</a>`);
-} else {
-  botones.push(`<a class="primary" href="revision.html?id=${encodeURIComponent(p.id)}">Ver</a>`);
-  botones.push(`<a class="ghost" href="/api/planillas/${encodeURIComponent(p.id)}/descargar">Descargar</a>`);
-}
-botones.push(`<button class="danger" data-eliminar="${escapeHtml(p.id)}">Eliminar</button>`);
+
+    const botones = [];
+    if (p.estado === 'pendiente') {
+      botones.push(`<a class="primary" href="revision.html?id=${encodeURIComponent(p.id)}">Revisar</a>`);
+    } else if (p.estado === 'rechazada') {
+      botones.push(`<a class="primary" href="revision.html?id=${encodeURIComponent(p.id)}">Ver detalle</a>`);
+    } else {
+      botones.push(`<a class="primary" href="revision.html?id=${encodeURIComponent(p.id)}">Ver</a>`);
+      botones.push(`<a class="ghost" href="/api/planillas/${encodeURIComponent(p.id)}/descargar">Descargar</a>`);
+    }
+
+    botones.push(`
+      <button class="danger icon-action" data-eliminar="${escapeHtml(p.id)}" aria-label="Eliminar ${escapeHtml(p.nombreArchivo)}" title="Eliminar planilla">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M19 6l-1 15H6L5 6"></path><path d="M10 11v6M14 11v6"></path>
+        </svg>
+      </button>`);
 
     card.innerHTML = `
-      <div class="planilla-icon">▤</div>
+      <div class="planilla-icon">${iconoDocumento()}</div>
       <div class="planilla-body">
-        <strong>${escapeHtml(p.nombreArchivo)}</strong>
+        <div class="planilla-title-row">
+          <strong>${escapeHtml(p.nombreArchivo)}</strong>
+          <span class="planilla-status ${clase}">${escapeHtml(texto)}</span>
+        </div>
         <span class="planilla-meta">
-          ${escapeHtml(p.nombreEmpresa)} · ${escapeHtml(p.periodo)} · ${p.totalEmpleados} empleados · ${p.totalErrores} errores
+          ${escapeHtml(p.nombreEmpresa)} <span>·</span> ${escapeHtml(p.periodo)} <span>·</span> ${Number(p.totalEmpleados || 0)} empleados
         </span>
-        <span class="planilla-meta small">${fechaBonita(p.fechaCarga)} · ID: ${escapeHtml(p.id)}</span>
+        <span class="planilla-meta small">
+          ${fechaBonita(p.fechaCarga)} <span>·</span> ${Number(p.totalErrores || 0)} errores <span>·</span> ID ${escapeHtml(String(p.id).slice(0, 8))}…
+        </span>
       </div>
-      <div class="planilla-status ${clase}"> ${texto}</div>
       <div class="planilla-actions">${botones.join('')}</div>
     `;
     lista.appendChild(card);
   }
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, c => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  }[c]));
 }
 
 document.querySelectorAll('.filter').forEach(btn => {
@@ -91,30 +190,35 @@ async function cargar() {
   try {
     const res = await fetch('/api/planillas');
     const data = await res.json();
-    todas = data.planillas || [];
+    if (!res.ok) throw new Error(data.mensaje || 'No se pudo cargar el historial');
+    todas = Array.isArray(data.planillas) ? data.planillas : [];
+    actualizarResumen();
     renderizar();
   } catch (err) {
     $('empty').hidden = false;
-    $('empty').textContent = 'No se pudo cargar el historial: ' + err.message;
+    $('empty-action').hidden = true;
+    $('empty-title').textContent = 'No se pudo cargar el historial.';
+    $('empty-copy').textContent = err.message || 'Intenta nuevamente.';
   }
 }
+
 // ============================================================
 // ELIMINAR PLANILLA
 // ============================================================
-
 document.addEventListener('click', async event => {
   const btn = event.target.closest('[data-eliminar]');
   if (!btn) return;
 
   const id = btn.dataset.eliminar;
+  const planilla = todas.find(p => p.id === id);
+  const nombre = planilla?.nombreArchivo || id;
 
   const confirmado = confirm(
-    `¿Eliminar la planilla "${id}"?\n\nEsta acción no se puede deshacer.`
+    `¿Eliminar la planilla "${nombre}"?\n\nEsta acción no se puede deshacer.`
   );
   if (!confirmado) return;
 
   btn.disabled = true;
-  btn.textContent = 'Eliminando…';
 
   try {
     const res = await fetch(`/api/planillas/${encodeURIComponent(id)}`, {
@@ -124,22 +228,13 @@ document.addEventListener('click', async event => {
 
     if (!res.ok) throw new Error(data.mensaje || 'No se pudo eliminar');
 
-    // Quitar la tarjeta del DOM
-    const card = btn.closest('.planilla-card');
-    if (card) card.remove();
-
-    // Actualizar la lista interna para que los filtros sigan bien
     todas = todas.filter(p => p.id !== id);
-
-    // Si ya no quedan tarjetas, mostrar el empty
-    const lista = $('list');
-    if (lista && lista.children.length === 0) {
-      $('empty').hidden = false;
-    }
+    actualizarResumen();
+    renderizar();
   } catch (err) {
     alert('Error al eliminar: ' + err.message);
     btn.disabled = false;
-    btn.textContent = 'Eliminar';
   }
 });
+
 cargar();

@@ -18,7 +18,8 @@ import {
 export type EstadoPlanilla =
   | "pendiente"
   | "corregida"
-  | "completada";
+  | "completada"
+  | "rechazada";
 
 export interface PlanillaGuardada {
   id: string;

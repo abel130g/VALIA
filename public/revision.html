@@ -20,7 +20,7 @@
   <nav class="sidebar-nav" aria-label="Navegación principal">
     <div class="nav-label">Espacio de trabajo</div>
 
-    <a class="nav-item active" href="./" aria-current="page">
+    <a class="nav-item" href="./">
       <span class="nav-icon" aria-hidden="true">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
              stroke="currentColor" stroke-width="1.8"
@@ -33,7 +33,7 @@
       Cargar planilla
     </a>
 
-    <a class="nav-item" href="dashboard.html">
+    <a class="nav-item active" href="dashboard.html" aria-current="page">
       <span class="nav-icon" aria-hidden="true">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
              stroke="currentColor" stroke-width="1.8"
@@ -44,7 +44,7 @@
           <rect x="14" y="14" width="7" height="7" rx="1" />
         </svg>
       </span>
-      Planillas procesadas
+      Mis planillas
     </a>
   </nav>
 
@@ -56,9 +56,14 @@
 </aside>
 
   <div class="workspace">
-    <header>
-      <span>Planillas <span class="slash">/</span> <strong>Revisión</strong></span>
-      <a class="version" href="dashboard.html">← Volver al historial</a>
+    <header class="app-header">
+      <div class="header-context">
+        <span>Planillas <span class="slash">/</span> <strong>Revisión</strong></span>
+      </div>
+      <div class="header-actions">
+        <a class="header-link" href="dashboard.html">← Volver al historial</a>
+        <div id="user-menu-root"></div>
+      </div>
     </header>
 
     <main class="revision-main">

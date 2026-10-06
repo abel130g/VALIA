@@ -1,5 +1,6 @@
 import { createHash } from "crypto";
 import { EmpleadoSIPE, EmpleadoValidado, contarResultados } from "../service/normalizador";
+import type { PlanillaGuardada } from "../service/almacen";
 import {
   guardarPlanillaCompleta,
   cambiarEstado,
@@ -38,11 +39,16 @@ export interface ParametrosGuardado {
   nombreArchivo: string;
   buffer: Buffer;
   periodo?: string;
+  snapshot: PlanillaGuardada;
 }
 
 export async function guardarPlanillaProcesada(p: ParametrosGuardado) {
   const { mes, anio } = parsearPeriodo(p.periodo);
   const resumen = contarResultados(p.empleados);
+
+  const filasConError = new Set(
+    p.snapshot.errores.map((error) => error.fila)
+  ).size;
 
   const id = await guardarPlanillaCompleta(
     {
@@ -57,7 +63,26 @@ export async function guardarPlanillaProcesada(p: ParametrosGuardado) {
       periodoAnio: anio,
     },
     p.empleados.map(aRegistro),
-    resumen.conErrores > 0 ? "PENDIENTE" : "COMPLETADA"
+    resumen.conErrores > 0 ? "PENDIENTE" : "COMPLETADA",
+    {
+      razonSocialReportada: p.snapshot.nombreEmpresa,
+      periodoReportado: p.snapshot.periodo,
+      datosAdicionales: {
+        nombreEmpresa: p.snapshot.nombreEmpresa,
+        periodo: p.snapshot.periodo,
+        errores: p.snapshot.errores,
+        declarados: p.snapshot.declarados ?? [],
+        verificacionCSS: p.snapshot.verificacionCSS ?? [],
+        totalAnomalias: p.snapshot.totalAnomalias ?? 0,
+        camposInferidos: p.snapshot.camposInferidos ?? [],
+      },
+    },
+    {
+      totalRegistros: p.snapshot.totalEmpleados,
+      registrosValidos: Math.max(0, p.snapshot.totalEmpleados - filasConError),
+      registrosConError: filasConError,
+      totalAdvertencias: p.snapshot.totalAnomalias ?? 0,
+    }
   );
   return { id, ...resumen };
 }

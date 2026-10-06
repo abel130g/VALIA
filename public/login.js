@@ -3,27 +3,68 @@ const $ = id => document.getElementById(id);
 function status(mensaje, tipo = '') {
   const el = $('status');
   el.hidden = !mensaje;
-  el.className = 'status ' + tipo;
+  el.className = 'status login-status ' + tipo;
   el.textContent = mensaje;
 }
 
-// Si ya hay sesión, ir directo al inicio
-fetch('/api/auth/me').then(r => {
-  if (r.ok) location.href = '/index.html';
+function setSubmitting(activo) {
+  const btn = $('submit');
+  btn.disabled = activo;
+  const texto = btn.querySelector('.login-submit-text');
+  if (texto) texto.textContent = activo ? 'Verificando…' : 'Entrar a VALIA';
+}
+
+const params = new URLSearchParams(location.search);
+const motivo = params.get('motivo');
+const volver = params.get('volver');
+
+if (motivo === 'sesion-expirada') {
+  status('Tu sesión expiró. Inicia sesión nuevamente para continuar.', 'warning');
+}
+
+// Mostrar/ocultar contraseña sin alterar el valor ingresado.
+$('toggle-password').addEventListener('click', () => {
+  const input = $('password');
+  const mostrar = input.type === 'password';
+  input.type = mostrar ? 'text' : 'password';
+  $('toggle-password').textContent = mostrar ? 'Ocultar' : 'Mostrar';
+  $('toggle-password').setAttribute(
+    'aria-label',
+    mostrar ? 'Ocultar contraseña' : 'Mostrar contraseña'
+  );
+  input.focus();
 });
+
+// Si ya existe una sesión válida, ir directamente al inicio.
+fetch('/api/auth/me')
+  .then(r => {
+    if (r.ok) location.replace('/index.html');
+  })
+  .catch(() => {
+    // El formulario sigue disponible si el servidor aún no responde.
+  });
 
 $('login-form').addEventListener('submit', async event => {
   event.preventDefault();
 
-  const email = $('email').value.trim();
-  const password = $('password').value;
+  const emailInput = $('email');
+  const passwordInput = $('password');
+  const email = emailInput.value.trim();
+  const password = passwordInput.value;
 
   if (!email || !password) {
-    return status('Ingresa correo y contraseña.', 'error');
+    status('Ingresa tu correo y contraseña para continuar.', 'error');
+    (!email ? emailInput : passwordInput).focus();
+    return;
   }
 
-  $('submit').disabled = true;
-  $('submit').textContent = 'Entrando…';
+  if (!emailInput.checkValidity()) {
+    status('Ingresa un correo electrónico válido.', 'error');
+    emailInput.focus();
+    return;
+  }
+
+  setSubmitting(true);
   status('');
 
   try {
@@ -39,14 +80,16 @@ $('login-form').addEventListener('submit', async event => {
       throw new Error(data?.mensaje || 'No se pudo iniciar sesión.');
     }
 
-    status('Acceso correcto. Redirigiendo…', 'success');
-    setTimeout(() => {
-      location.href = '/index.html';
-    }, 500);
+    const nombre = data?.usuario?.nombre;
+    status(nombre ? `Bienvenido, ${nombre}. Abriendo VALIA…` : 'Acceso correcto. Abriendo VALIA…', 'success');
 
+    setTimeout(() => {
+      const destino = volver && volver.startsWith('/') ? volver : '/index.html';
+      location.replace(destino);
+    }, 350);
   } catch (error) {
-    status(error.message, 'error');
-    $('submit').disabled = false;
-    $('submit').textContent = 'Entrar';
+    status(error instanceof Error ? error.message : 'No se pudo iniciar sesión.', 'error');
+    setSubmitting(false);
+    passwordInput.select();
   }
 });
