@@ -18,7 +18,8 @@ import {
 export type EstadoPlanilla =
   | "pendiente"
   | "corregida"
-  | "completada";
+  | "completada"
+  | "rechazada";
 
 export interface PlanillaGuardada {
   id: string;
@@ -32,7 +33,8 @@ export interface PlanillaGuardada {
   empleados: EmpleadoSIPE[];
   filas: number[];              // fila original de cada empleado (paralelo a empleados)
   errores: ErrorValidacion[];   // errores con fila+campo
-
+  organizacionId?: string;
+  usuarioOrganizacionId?: string;
   // --- Verificación de cuotas (opcionales: las planillas
   //     guardadas antes de este cambio no los tienen) ---
   formato?: string;                          // pdf | xlsx | xls | csv

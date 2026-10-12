@@ -5,6 +5,6 @@ uploads/
 .postman/
 postman/
 .DS_Store
-uploads/
 # Variantes de .env sin punto (una ya se filtró a GitLab)
 env
+!.env.example

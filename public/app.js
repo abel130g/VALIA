@@ -1,6 +1,6 @@
 // Servir public/ desde la misma API permite usar una URL relativa sin CORS.
 const ENDPOINT = '/api/planillas';
-const MAX_BYTES = 5 * 1024 * 1024;
+const MAX_BYTES = 15 * 1024 * 1024;
 const $ = id => document.getElementById(id);
 let selected = null;
 let busy = false;
@@ -26,7 +26,7 @@ function choose(files) {
   if (files.length !== 1) return status('Selecciona un solo archivo por envío.', 'error');
   const file = files[0];
   if (!/\.(csv|xls|xlsx|pdf)$/i.test(file.name)) return status('Formato no admitido. Selecciona un archivo CSV, XLS, XLSX o PDF.', 'error');
-  if (file.size > MAX_BYTES) return status('El archivo supera el máximo de 5 MB. Selecciona uno más pequeño.', 'error');
+  if (file.size > MAX_BYTES) return status('El archivo supera el máximo de 15 MB. Selecciona uno más pequeño.', 'error');
   if (!file.size) return status('El archivo está vacío. Selecciona una planilla con contenido.', 'error');
   selected = file;
   $('file-name').textContent = file.name;

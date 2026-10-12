@@ -4,8 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Cargar planilla · VALIA</title>
-    <link rel="stylesheet" href="styles.css" />
+    <script src="auth.js" defer></script>
     <script src="app.js" defer></script>
+    <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
 <aside class="sidebar">
@@ -43,7 +44,7 @@
           <rect x="14" y="14" width="7" height="7" rx="1" />
         </svg>
       </span>
-      Planillas procesadas
+      Mis planillas
     </a>
   </nav>
 
@@ -54,9 +55,14 @@
   </div>
 </aside>
     <div class="workspace">
-    <header>
-      <span>Planillas <span class="slash">/</span> <strong>Nueva carga</strong></span>
-      <a class="header-link" href="dashboard.html">Ver planillas procesadas →</a>
+    <header class="app-header">
+      <div class="header-context">
+        <span>Planillas <span class="slash">/</span> <strong>Nueva carga</strong></span>
+      </div>
+      <div class="header-actions">
+        <a class="header-link" href="dashboard.html">Ver mis planillas →</a>
+        <div id="user-menu-root"></div>
+      </div>
     </header>
       <main>
         <div class="eyebrow">GESTIÓN DE PLANILLAS</div>
@@ -104,7 +110,7 @@
                       aria-describedby="formats"
                   /></label>
                   <p id="formats" class="formats">
-                    CSV, XLS, XLSX o PDF · Máximo 5 MB
+                    CSV, XLS, XLSX o PDF · Máximo 15 MB
                   </p>
                 </div>
                 <div id="selection" class="selection" hidden>
@@ -155,7 +161,7 @@
               <span>02</span>
               <div>
                 <h3>Comprueba el tamaño</h3>
-                <p>El archivo debe pesar como máximo 5 MB.</p>
+                <p>El archivo debe pesar como máximo 15 MB.</p>
               </div>
             </div>
             <div class="guide-item">
