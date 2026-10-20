@@ -1,3 +1,4 @@
+import { esUuid } from "./service/huella";
 import express from "express";
 import multer from "multer";
 import { randomUUID } from "crypto";
@@ -227,6 +228,15 @@ app.get("/api/auth/me", autenticar, (req, res) => {
 // sesión válida y uno de los roles permitidos.
 
 app.use("/api/planillas", autenticar, requerirRol(...ROLES_PLANILLAS));
+
+// Seguridad (Sprint 5): un :id que no es UUID nunca llega a PostgreSQL.
+// Antes, "..%2Fpackage" o "1' OR '1'='1" provocaban un error de tipo uuid (HTTP 500).
+app.param("id", (req, res, next, id) => {
+  if (!esUuid(String(id))) {
+    return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
+  }
+  next();
+});
 
 // ============================================================
 // SUBIR / PROCESAR PLANILLA
@@ -655,6 +665,11 @@ app.use(
     console.error("Error no controlado:", err);
 
     if (res.headersSent) return next(err);
+
+    // Seguridad (Sprint 5): JSON malformado es un error del cliente, no del servidor.
+    if (err?.type === "entity.parse.failed") {
+      return res.status(400).json({ exitoso: false, mensaje: "El cuerpo de la petición no es JSON válido." });
+    }
 
     res.status(500).json({
       exitoso: false,
