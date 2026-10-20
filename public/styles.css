@@ -2124,3 +2124,128 @@ button.danger:disabled {
     right: 16px;
   }
 }
+
+/* ============================================================ */
+/* INTEGRIDAD DEL ARCHIVO (HU-08 · Sprint 5)                     */
+/* Verde = verificada · Rojo = alteración detectada              */
+/* Independiente de los estados de procesamiento de la planilla. */
+/* ============================================================ */
+
+/* --- Tarjeta del detalle (revision.html) --- */
+.integridad-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin: 20px 0 0;
+  padding: 16px 20px;
+  border: 1px solid #cde9dc;
+  border-left: 3px solid var(--green);
+  border-radius: 10px;
+  background: #f4fbf7;
+  box-shadow: 0 3px 12px #173f5f08;
+}
+
+.integridad-card.alerta {
+  border-color: #f0c8c2;
+  border-left-color: var(--danger-text);
+  background: #fff6f5;
+}
+
+.integridad-icono {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--success-bg);
+  color: var(--green-dark);
+}
+
+.integridad-card.alerta .integridad-icono {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+.integridad-cuerpo {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.integridad-titulo-fila {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.integridad-titulo-fila strong {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.integridad-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+.integridad-badge.alerta {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+.integridad-cuerpo p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #596d7a;
+}
+
+.integridad-fecha {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* --- Indicador compacto en "Mis planillas" (dashboard.html) --- */
+.integridad-chip {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  padding: 2px 9px 2px 7px;
+  border: 1px solid #cde9dc;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--success-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.integridad-chip.alerta {
+  border-color: #f0c8c2;
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+.integridad-chip svg { flex: 0 0 auto; }
+
+.planilla-card.integridad-alterada {
+  border-color: #f0c8c2;
+  box-shadow: inset 3px 0 0 var(--danger-text), 0 4px 14px #173f5f05;
+}
+
+@media (max-width: 640px) {
+  .integridad-card { padding: 14px; gap: 12px; }
+  .integridad-icono { flex-basis: 38px; width: 38px; height: 38px; }
+}

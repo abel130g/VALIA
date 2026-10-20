@@ -44,6 +44,8 @@ import {
   eliminarPlanillaPersistida,
 } from "./repositories/persistenciaplanilla";
 
+import { bloquearSiAlterada } from "./service/integridadService";
+
 import {
   listarPlanillasApp,
   obtenerPlanillaApp,
@@ -379,7 +381,7 @@ app.get("/api/planillas/:id", async (req, res) => {
 // ACTUALIZAR EMPLEADO
 // ============================================================
 
-app.patch("/api/planillas/:id/empleados/:indice", express.json(), async (req, res) => {
+app.patch("/api/planillas/:id/empleados/:indice", express.json(), bloquearSiAlterada("editar la planilla"), async (req, res) => {
   try {
     const id = req.params.id;
     const indice = Number(req.params.indice);
@@ -486,7 +488,7 @@ app.patch("/api/planillas/:id/empleados/:indice", express.json(), async (req, re
 // MARCAR COMO CORREGIDA (revalida todo)
 // ============================================================
 
-app.post("/api/planillas/:id/marcar-corregida", async (req, res) => {
+app.post("/api/planillas/:id/marcar-corregida", bloquearSiAlterada("marcar la planilla como corregida"), async (req, res) => {
   try {
     const id = req.params.id;
     const planilla = await obtenerPlanillaApp(id, req.sesion!.organizacionId);
@@ -552,7 +554,7 @@ app.post("/api/planillas/:id/marcar-corregida", async (req, res) => {
 // DESCARGAR EXCEL
 // ============================================================
 
-app.get("/api/planillas/:id/descargar", async (req, res) => {
+app.get("/api/planillas/:id/descargar", bloquearSiAlterada("descargar la planilla"), async (req, res) => {
   try {
     const id = req.params.id;
     const planilla = await obtenerPlanillaApp(id, req.sesion!.organizacionId);

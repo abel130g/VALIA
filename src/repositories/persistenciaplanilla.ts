@@ -1,6 +1,6 @@
-import { createHash } from "crypto";
 import { EmpleadoSIPE, EmpleadoValidado, contarResultados } from "../service/normalizador";
 import type { PlanillaGuardada } from "../service/almacen";
+import { pool } from "../db/pool";
 import {
   guardarPlanillaCompleta,
   cambiarEstado,
@@ -8,6 +8,8 @@ import {
   eliminarPlanillaBd,
   NuevoRegistro,
 } from "../repositories/planillaRepository";
+import { calcularSha256, guardarOriginal, eliminarOriginal } from "../service/huella";
+import { marcarVerificadaInicial } from "../service/integridadService";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const esUuid = (s: string) => UUID.test(s);
@@ -32,7 +34,7 @@ function parsearPeriodo(periodo?: string): { mes?: number; anio?: number } {
 }
 
 export interface ParametrosGuardado {
-  idAlmacen: string; // UUID, el mismo id del almacén
+  idAlmacen: string; // UUID de la planilla
   organizacionId: string;
   usuarioOrganizacionId: string;
   empleados: EmpleadoValidado[];
@@ -50,40 +52,60 @@ export async function guardarPlanillaProcesada(p: ParametrosGuardado) {
     p.snapshot.errores.map((error) => error.fila)
   ).size;
 
-  const id = await guardarPlanillaCompleta(
-    {
-      id: p.idAlmacen,
-      organizacionId: p.organizacionId,
-      usuarioOrganizacionId: p.usuarioOrganizacionId,
-      nombreArchivo: p.nombreArchivo,
-      formato: p.nombreArchivo.split(".").pop()?.toLowerCase() ?? "desconocido",
-      tamanoBytes: p.buffer.length,
-      hashOriginal: createHash("sha256").update(p.buffer).digest("hex"),
-      periodoMes: mes,
-      periodoAnio: anio,
-    },
-    p.empleados.map(aRegistro),
-    resumen.conErrores > 0 ? "PENDIENTE" : "COMPLETADA",
-    {
-      razonSocialReportada: p.snapshot.nombreEmpresa,
-      periodoReportado: p.snapshot.periodo,
-      datosAdicionales: {
-        nombreEmpresa: p.snapshot.nombreEmpresa,
-        periodo: p.snapshot.periodo,
-        errores: p.snapshot.errores,
-        declarados: p.snapshot.declarados ?? [],
-        verificacionCSS: p.snapshot.verificacionCSS ?? [],
-        totalAnomalias: p.snapshot.totalAnomalias ?? 0,
-        camposInferidos: p.snapshot.camposInferidos ?? [],
+  // Huella y copia del archivo original (para verificar integridad después)
+  const hash = calcularSha256(p.buffer);
+  const rutaArchivo = await guardarOriginal(p.idAlmacen, p.buffer);
+
+  let id: string;
+  try {
+    id = await guardarPlanillaCompleta(
+      {
+        id: p.idAlmacen,
+        organizacionId: p.organizacionId,
+        usuarioOrganizacionId: p.usuarioOrganizacionId,
+        nombreArchivo: p.nombreArchivo,
+        formato: p.nombreArchivo.split(".").pop()?.toLowerCase() ?? "desconocido",
+        tamanoBytes: p.buffer.length,
+        hashOriginal: hash,
+        rutaArchivo,
+        periodoMes: mes,
+        periodoAnio: anio,
       },
-    },
-    {
-      totalRegistros: p.snapshot.totalEmpleados,
-      registrosValidos: Math.max(0, p.snapshot.totalEmpleados - filasConError),
-      registrosConError: filasConError,
-      totalAdvertencias: p.snapshot.totalAnomalias ?? 0,
-    }
-  );
+      p.empleados.map(aRegistro),
+      resumen.conErrores > 0 ? "PENDIENTE" : "COMPLETADA",
+      {
+        razonSocialReportada: p.snapshot.nombreEmpresa,
+        periodoReportado: p.snapshot.periodo,
+        datosAdicionales: {
+          nombreEmpresa: p.snapshot.nombreEmpresa,
+          periodo: p.snapshot.periodo,
+          errores: p.snapshot.errores,
+          declarados: p.snapshot.declarados ?? [],
+          verificacionCSS: p.snapshot.verificacionCSS ?? [],
+          totalAnomalias: p.snapshot.totalAnomalias ?? 0,
+          camposInferidos: p.snapshot.camposInferidos ?? [],
+        },
+      },
+      {
+        totalRegistros: p.snapshot.totalEmpleados,
+        registrosValidos: Math.max(0, p.snapshot.totalEmpleados - filasConError),
+        registrosConError: filasConError,
+        totalAdvertencias: p.snapshot.totalAnomalias ?? 0,
+      }
+    );
+  } catch (e) {
+    await eliminarOriginal(rutaArchivo); // no dejar archivos huérfanos
+    throw e;
+  }
+
+  // Si esto falla la planilla ya está guardada: el estado de integridad
+  // quedará vacío y se calculará la primera vez que se consulte.
+  try {
+    await marcarVerificadaInicial(id, p.organizacionId, hash);
+  } catch (e) {
+    console.error("[VALIA] No se pudo registrar la integridad inicial:", e);
+  }
+
   return { id, ...resumen };
 }
 
@@ -112,5 +134,13 @@ export async function sincronizarEmpleado(
 
 export async function eliminarPlanillaPersistida(idPlanilla: string) {
   if (!esUuid(idPlanilla)) return;
+
+  const r = await pool.query(
+    "SELECT ruta_archivo FROM valia.planillas WHERE id = $1",
+    [idPlanilla]
+  );
+  const ruta: string | null = r.rows[0]?.ruta_archivo ?? null;
+
   await eliminarPlanillaBd(idPlanilla);
+  if (ruta) await eliminarOriginal(ruta);
 }

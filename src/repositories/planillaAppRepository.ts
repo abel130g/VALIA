@@ -1,6 +1,10 @@
 import { pool } from "../db/pool";
 import type { PlanillaGuardada, EstadoPlanilla } from "../service/almacen";
 import type { EmpleadoValidado } from "../service/normalizador";
+import {
+  armarIntegridad,
+  verificarIntegridadPlanilla,
+} from "../service/integridadService";
 
 type MetadataPlanilla = {
   nombreEmpresa?: string;
@@ -57,7 +61,9 @@ function metadataDe(planilla: PlanillaGuardada): MetadataPlanilla {
 export async function listarPlanillasApp(organizacionId: string) {
   const r = await pool.query(
     `SELECT p.id, p.nombre_archivo_original, p.formato, p.fecha_carga,
-            p.periodo_mes, p.periodo_anio, e.codigo AS estado,
+            p.periodo_mes, p.periodo_anio,
+            p.estado_integridad, p.fecha_verificacion,
+            e.codigo AS estado,
             o.razon_social, dpr.datos_adicionales,
             (SELECT COUNT(*)::int
                FROM valia.registros_planilla rp
@@ -71,21 +77,35 @@ export async function listarPlanillasApp(organizacionId: string) {
     [organizacionId]
   );
 
-  return r.rows.map((row) => {
-    const meta = objeto(row.datos_adicionales) as MetadataPlanilla;
-    const errores = Array.isArray(meta.errores) ? meta.errores : [];
-    return {
-      id: row.id,
-      nombreEmpresa: meta.nombreEmpresa || row.razon_social || "Organización",
-      periodo: meta.periodo || periodoDesdeColumnas(row.periodo_mes, row.periodo_anio),
-      nombreArchivo: row.nombre_archivo_original,
-      fechaCarga: new Date(row.fecha_carga).toISOString(),
-      estado: estadoAplicacion(row.estado),
-      totalEmpleados: Number(row.total_registros ?? 0),
-      totalErrores: errores.length,
-      totalAnomalias: Number(meta.totalAnomalias ?? 0),
-    };
-  });
+  // Usamos Promise.all para verificar la integridad de todas en paralelo
+  return Promise.all(
+    r.rows.map(async (row) => {
+      const meta = objeto(row.datos_adicionales) as MetadataPlanilla;
+      const errores = Array.isArray(meta.errores) ? meta.errores : [];
+
+      // ⚠️ AQUÍ ESTÁ LA CORRECCIÓN: Re-verificamos el archivo para el listado
+      let integridad;
+      try {
+        integridad = (await verificarIntegridadPlanilla(row.id, organizacionId)) ?? undefined;
+      } catch (e) {
+        // Si falla (ej. no hay ruta), usamos lo que diga la BD
+        integridad = armarIntegridad(row.estado_integridad, row.fecha_verificacion);
+      }
+
+      return {
+        id: row.id,
+        nombreEmpresa: meta.nombreEmpresa || row.razon_social || "Organización",
+        periodo: meta.periodo || periodoDesdeColumnas(row.periodo_mes, row.periodo_anio),
+        nombreArchivo: row.nombre_archivo_original,
+        fechaCarga: new Date(row.fecha_carga).toISOString(),
+        estado: estadoAplicacion(row.estado),
+        totalEmpleados: Number(row.total_registros ?? 0),
+        totalErrores: errores.length,
+        totalAnomalias: Number(meta.totalAnomalias ?? 0),
+        integridad, // <-- El frontend recibirá "ALTERADA" aquí
+      };
+    })
+  );
 }
 
 export async function obtenerPlanillaApp(
@@ -151,6 +171,13 @@ export async function obtenerPlanillaApp(
 
   const filas = regs.rows.map((r, i) => Number(r.numero_fila ?? i + 1));
   const errores = Array.isArray(meta.errores) ? meta.errores : [];
+  
+  let integridad: PlanillaGuardada["integridad"];
+  try {
+    integridad = (await verificarIntegridadPlanilla(id, organizacionId)) ?? undefined;
+  } catch (e) {
+    console.error("[VALIA] No se pudo verificar la integridad:", e);
+  }
 
   return {
     id: row.id,
@@ -173,6 +200,7 @@ export async function obtenerPlanillaApp(
     verificacionCSS: Array.isArray(meta.verificacionCSS) ? meta.verificacionCSS : [],
     totalAnomalias: Number(meta.totalAnomalias ?? 0),
     camposInferidos: Array.isArray(meta.camposInferidos) ? meta.camposInferidos : [],
+    integridad,
   };
 }
 

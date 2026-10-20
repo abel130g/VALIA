@@ -37,6 +37,7 @@ export interface PlanillaGuardada {
   usuarioOrganizacionId?: string;
   // --- Verificación de cuotas (opcionales: las planillas
   //     guardadas antes de este cambio no los tienen) ---
+  integridad?: { estado: "VERIFICADA" | "ALTERADA"; verificadaEn?: string };
   formato?: string;                          // pdf | xlsx | xls | csv
   declarados?: MontosDeclarados[];           // paralelo a empleados
   verificacionCSS?: VerificacionCalculo[];   // paralelo a empleados

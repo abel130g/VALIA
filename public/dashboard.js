@@ -132,13 +132,15 @@ function renderizar() {
 
   for (const p of filtradas) {
     const { texto, clase } = estadoLabel(p.estado);
+    const integridad = window.ValiaIntegridad;
+    const alterada = integridad ? integridad.esAlterada(p.integridad) : false;
     const card = document.createElement('article');
-    card.className = 'planilla-card';
+    card.className = alterada ? 'planilla-card integridad-alterada' : 'planilla-card';
 
     const botones = [];
     if (p.estado === 'pendiente') {
       botones.push(`<a class="primary" href="revision.html?id=${encodeURIComponent(p.id)}">Revisar</a>`);
-    } else if (p.estado === 'rechazada') {
+    } else if (p.estado === 'rechazada' || alterada) {
       botones.push(`<a class="primary" href="revision.html?id=${encodeURIComponent(p.id)}">Ver detalle</a>`);
     } else {
       botones.push(`<a class="primary" href="revision.html?id=${encodeURIComponent(p.id)}">Ver</a>`);
@@ -165,6 +167,7 @@ function renderizar() {
         <span class="planilla-meta small">
           ${fechaBonita(p.fechaCarga)} <span>·</span> ${Number(p.totalErrores || 0)} errores <span>·</span> ID ${escapeHtml(String(p.id).slice(0, 8))}…
         </span>
+        ${integridad ? integridad.htmlCompacto(p.integridad) : ''}
       </div>
       <div class="planilla-actions">${botones.join('')}</div>
     `;

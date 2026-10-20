@@ -52,6 +52,19 @@ function escapeHtml(s) {
   }[c]));
 }
 
+/**
+ * Reemplaza la planilla en memoria con la respuesta del backend.
+ * Si esa respuesta no incluye `integridad` (p. ej. PATCH o "marcar corregida"),
+ * se conserva el último resultado conocido en vez de borrar el indicador.
+ */
+function actualizarPlanilla(nueva) {
+  const previa = planilla?.integridad;
+  planilla = nueva;
+  if (planilla && planilla.integridad === undefined && previa !== undefined) {
+    planilla.integridad = previa;
+  }
+}
+
 function erroresDeEmpleado(indice) {
   const fila = planilla.filas[indice];
   return planilla.errores.filter(e => e.fila === fila);
@@ -87,6 +100,22 @@ function renderizarMeta() {
   `;
 }
 
+function renderizarIntegridad() {
+  const el = $('integridad');
+  const html = window.ValiaIntegridad ? window.ValiaIntegridad.htmlTarjeta(planilla.integridad) : '';
+  if (!html) {
+    el.hidden = true;
+    el.innerHTML = '';
+    el.className = 'integridad-card';
+    el.removeAttribute('role');
+    return;
+  }
+  el.className = `integridad-card ${window.ValiaIntegridad.claseTarjeta(planilla.integridad)}`;
+  el.setAttribute('role', window.ValiaIntegridad.rolTarjeta(planilla.integridad));
+  el.innerHTML = html;
+  el.hidden = false;
+}
+
 function renderizarResumen() {
   const resumenEl = $('resumen');
   const cantidad = planilla.totalErrores;
@@ -120,8 +149,12 @@ function renderizarBotones() {
   $('btn-modo').setAttribute('aria-pressed', String(modoEdicion));
   $('modo-titulo').textContent = modoEdicion ? 'EDITANDO PLANILLA' : 'CONSULTA DE PLANILLA';
   $('btn-marcar').disabled = !modoEdicion || editorActivo || planilla.totalErrores > 0;
+  const alterada = window.ValiaIntegridad?.esAlterada(planilla.integridad) ?? false;
   $('btn-descargar').disabled =
-    editorActivo || planilla.totalErrores > 0 || planilla.estado === 'pendiente';
+    editorActivo || planilla.totalErrores > 0 || planilla.estado === 'pendiente' || alterada;
+  $('btn-descargar').title = alterada
+    ? 'No disponible: se detectó una alteración en el archivo original.'
+    : '';
 }
 
 function renderizarTablaCompleta() {
@@ -292,11 +325,12 @@ function abrirEditor(td, indice, col) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.mensaje || 'Error al actualizar');
 
-      planilla = data.planilla;
+      actualizarPlanilla(data.planilla);
 
       renderizarTablaCompleta();
 
       renderizarMeta();
+      renderizarIntegridad();
       renderizarResumen();
       renderizarBotones();
 
@@ -350,7 +384,7 @@ $('btn-marcar').addEventListener('click', async () => {
     const data = await res.json();
     if (!res.ok) throw new Error(data.mensaje || 'No se pudo marcar');
 
-    planilla = data.planilla;
+    actualizarPlanilla(data.planilla);
     renderizarTodo();
     alert('Planilla marcada como corregida. Ya puedes descargarla.');
   } catch (err) {
@@ -368,6 +402,7 @@ $('btn-descargar').addEventListener('click', () => {
 
 function renderizarTodo() {
   renderizarMeta();
+  renderizarIntegridad();
   renderizarResumen();
   renderizarBotones();
   renderizarTablaCompleta();
