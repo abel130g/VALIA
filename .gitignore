@@ -11,3 +11,6 @@ env
 
 storage/originales/*
 !storage/originales/.gitkeep
+
+# Pruebas de seguridad: archivos de ataque generados localmente
+pruebas-seguridad/objetos-ataque/

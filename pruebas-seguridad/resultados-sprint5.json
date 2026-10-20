@@ -1,0 +1,368 @@
+{
+  "fecha": "2026-10-20T03:46:06.730Z",
+  "base": "http://localhost:3000",
+  "total": 40,
+  "passed": 40,
+  "resultados": [
+    {
+      "id": "I-01",
+      "categoria": "Integridad (HU-08)",
+      "caso": "Carga de planilla genera registro con huella",
+      "esperado": "id UUID",
+      "obtenido": "id 4f89de37…",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "I-02",
+      "categoria": "Integridad (HU-08)",
+      "caso": "Planilla recién cargada se reporta íntegra",
+      "esperado": "VERIFICADA",
+      "obtenido": "VERIFICADA",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "I-03",
+      "categoria": "Integridad (HU-08)",
+      "caso": "El original se guarda con nombre UUID (no el del usuario)",
+      "esperado": "storage/originales/<uuid>",
+      "obtenido": "existe",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "I-04",
+      "categoria": "Integridad (HU-08)",
+      "caso": "Modificar un monto en el archivo original es detectado",
+      "esperado": "ALTERADA",
+      "obtenido": "ALTERADA",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "I-05",
+      "categoria": "Integridad (HU-08)",
+      "caso": "El historial también muestra la alteración",
+      "esperado": "ALTERADA en listado",
+      "obtenido": "ALTERADA",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "I-06",
+      "categoria": "Integridad (HU-08)",
+      "caso": "Descargar una planilla alterada se bloquea",
+      "esperado": "409 INTEGRIDAD_ALTERADA",
+      "obtenido": "409 INTEGRIDAD_ALTERADA",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "I-07",
+      "categoria": "Integridad (HU-08)",
+      "caso": "Editar una planilla alterada se bloquea",
+      "esperado": "409",
+      "obtenido": "409 INTEGRIDAD_ALTERADA",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "I-08",
+      "categoria": "Integridad (HU-08)",
+      "caso": "Alteración mínima (1 byte) también se detecta",
+      "esperado": "ALTERADA",
+      "obtenido": "ALTERADA",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "I-09",
+      "categoria": "Integridad (HU-08)",
+      "caso": "Si el original desaparece, no se reporta como íntegro",
+      "esperado": "ALTERADA",
+      "obtenido": "ALTERADA",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "I-10",
+      "categoria": "Integridad (HU-08)",
+      "caso": "Al restaurar el original vuelve a ser íntegra",
+      "esperado": "VERIFICADA",
+      "obtenido": "VERIFICADA",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "A-01",
+      "categoria": "Control de acceso",
+      "caso": "Consultar sin sesión",
+      "esperado": "401",
+      "obtenido": "401",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "A-02",
+      "categoria": "Control de acceso",
+      "caso": "Cookie de sesión manipulada",
+      "esperado": "401",
+      "obtenido": "401",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "A-03",
+      "categoria": "Control de acceso",
+      "caso": "Token de sesión inventado",
+      "esperado": "401",
+      "obtenido": "401",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "A-04",
+      "categoria": "Control de acceso",
+      "caso": "Otra organización consulta la planilla (IDOR)",
+      "esperado": "404",
+      "obtenido": "404",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "A-05",
+      "categoria": "Control de acceso",
+      "caso": "Otra organización descarga la planilla",
+      "esperado": "404",
+      "obtenido": "404",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "A-06",
+      "categoria": "Control de acceso",
+      "caso": "Otra organización edita un empleado",
+      "esperado": "404",
+      "obtenido": "404",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "A-07",
+      "categoria": "Control de acceso",
+      "caso": "Otra organización elimina la planilla",
+      "esperado": "404",
+      "obtenido": "404",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "A-08",
+      "categoria": "Control de acceso",
+      "caso": "La planilla sigue intacta para su dueño",
+      "esperado": "200 sin cambios",
+      "obtenido": "200 intacta",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "A-09",
+      "categoria": "Control de acceso",
+      "caso": "El historial de otra organización no la muestra",
+      "esperado": "no aparece",
+      "obtenido": "no aparece",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "P-01",
+      "categoria": "Manipulación de parámetros",
+      "caso": "Path traversal en el id",
+      "esperado": "404 sin detalles internos",
+      "obtenido": "404",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "P-02",
+      "categoria": "Manipulación de parámetros",
+      "caso": "Inyección SQL en el id",
+      "esperado": "404 sin detalles internos",
+      "obtenido": "404",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "P-03",
+      "categoria": "Manipulación de parámetros",
+      "caso": "Id que no es UUID",
+      "esperado": "404 sin detalles internos",
+      "obtenido": "404",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "P-04",
+      "categoria": "Manipulación de parámetros",
+      "caso": "Índice de empleado negativo",
+      "esperado": "400",
+      "obtenido": "400",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "P-05",
+      "categoria": "Manipulación de parámetros",
+      "caso": "Índice fuera de rango",
+      "esperado": "400",
+      "obtenido": "400",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "P-06",
+      "categoria": "Manipulación de parámetros",
+      "caso": "Índice no numérico",
+      "esperado": "400",
+      "obtenido": "400",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "P-07",
+      "categoria": "Manipulación de parámetros",
+      "caso": "Editar un campo no permitido (organizacionId)",
+      "esperado": "400",
+      "obtenido": "400",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "P-08",
+      "categoria": "Manipulación de parámetros",
+      "caso": "Prototype pollution (__proto__)",
+      "esperado": "400",
+      "obtenido": "400",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "S-01",
+      "categoria": "Payloads (HU-06)",
+      "caso": "XSS en el nombre de un empleado",
+      "esperado": "rechazado o marcado como error y sin descarga",
+      "obtenido": "marcado como error · descarga 400",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "S-02",
+      "categoria": "Payloads (HU-06)",
+      "caso": "Fórmula de Excel en el nombre",
+      "esperado": "rechazado o marcado como error y sin descarga",
+      "obtenido": "marcado como error · descarga 400",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "S-03",
+      "categoria": "Payloads (HU-06)",
+      "caso": "Inyección SQL en el nombre",
+      "esperado": "rechazado o marcado como error y sin descarga",
+      "obtenido": "marcado como error · descarga 400",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "S-04",
+      "categoria": "Payloads (HU-06)",
+      "caso": "Texto malicioso en un monto",
+      "esperado": "rechazado o marcado como error y sin descarga",
+      "obtenido": "marcado como error · descarga 400",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "S-09",
+      "categoria": "Payloads (HU-06)",
+      "caso": "La tabla de planillas sigue existiendo tras el intento de SQLi",
+      "esperado": "200",
+      "obtenido": "200",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "S-05",
+      "categoria": "Payloads (HU-06)",
+      "caso": "Nombre legítimo con tildes y Ñ se conserva",
+      "esperado": "200",
+      "obtenido": "200",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "S-06",
+      "categoria": "Payloads (HU-06)",
+      "caso": "Ejecutable disfrazado de .csv",
+      "esperado": "415",
+      "obtenido": "415",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "S-07",
+      "categoria": "Payloads (HU-06)",
+      "caso": "Archivo .exe",
+      "esperado": "400",
+      "obtenido": "400",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "S-08",
+      "categoria": "Payloads (HU-06)",
+      "caso": "CSV con 60 000 filas (DoS)",
+      "esperado": "413",
+      "obtenido": "413",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "E-01",
+      "categoria": "Errores seguros",
+      "caso": "JSON malformado en el login",
+      "esperado": "4xx sin traza",
+      "obtenido": "400",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "E-02",
+      "categoria": "Errores seguros",
+      "caso": "Inyección SQL en el login",
+      "esperado": "401",
+      "obtenido": "401",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "E-03",
+      "categoria": "Errores seguros",
+      "caso": "Tipos inesperados en el login",
+      "esperado": "400",
+      "obtenido": "400",
+      "resultado": "PASSED",
+      "nota": ""
+    },
+    {
+      "id": "E-04",
+      "categoria": "Errores seguros",
+      "caso": "6 intentos fallidos de login seguidos",
+      "esperado": "429 bloqueado",
+      "obtenido": "429",
+      "resultado": "PASSED",
+      "nota": ""
+    }
+  ]
+}
