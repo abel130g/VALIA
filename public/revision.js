@@ -7,11 +7,7 @@ let editorActivo = false;
 let modoEdicion = false;
 
 const TIPOS_DOCUMENTO = [
-  'Cédula',
-  'Cédula de Extranjero (E)',
-  'Naturalizado (N)',
-  'Panameño en el Extranjero (PE)',
-  'Pasaporte'
+  'Cédula', 'Cédula de Extranjero (E)', 'Naturalizado (N)', 'Panameño en el Extranjero (PE)', 'Pasaporte'
 ];
 
 const COLUMNAS = [
@@ -42,21 +38,12 @@ const COLUMNAS = [
   { campo: 'indemnizacion', etiqueta: 'Indemnización', tipo: 'number' }
 ];
 
-// ============================================================
-// UTILIDADES
-// ============================================================
-
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]));
 }
 
-/**
- * Reemplaza la planilla en memoria con la respuesta del backend.
- * Si esa respuesta no incluye `integridad` (p. ej. PATCH o "marcar corregida"),
- * se conserva el último resultado conocido en vez de borrar el indicador.
- */
 function actualizarPlanilla(nueva) {
   const previa = planilla?.integridad;
   planilla = nueva;
@@ -74,29 +61,15 @@ function errorEnCampo(indice, campo) {
   return erroresDeEmpleado(indice).find(e => e.campo === campo);
 }
 
-function valorLegible(valor, tipo) {
-  if (valor === null || valor === undefined) {
-    return tipo === 'number' ? '0' : '';
-  }
-  return String(valor);
-}
-
-// ============================================================
-// RENDERIZADO
-// ============================================================
-
 function renderizarMeta() {
   $('rev-titulo').textContent = planilla.nombreArchivo;
-
   $('rev-meta').innerHTML = `
     <span class="chip">${escapeHtml(planilla.nombreEmpresa)}</span>
     <span class="chip">${escapeHtml(planilla.periodo)}</span>
     <span class="chip">${planilla.totalEmpleados} empleados</span>
-    ${
-      planilla.totalErrores > 0
-        ? `<span class="chip warning">${planilla.totalErrores} ${planilla.totalErrores === 1 ? 'error pendiente' : 'errores pendientes'}</span>`
-        : `<span class="chip success">Sin errores</span>`
-    }
+    ${planilla.totalErrores > 0
+      ? `<span class="chip warning">${planilla.totalErrores} ${planilla.totalErrores === 1 ? 'error pendiente' : 'errores pendientes'}</span>`
+      : `<span class="chip success">Sin errores</span>`}
   `;
 }
 
@@ -104,11 +77,7 @@ function renderizarIntegridad() {
   const el = $('integridad');
   const html = window.ValiaIntegridad ? window.ValiaIntegridad.htmlTarjeta(planilla.integridad) : '';
   if (!html) {
-    el.hidden = true;
-    el.innerHTML = '';
-    el.className = 'integridad-card';
-    el.removeAttribute('role');
-    return;
+    el.hidden = true; el.innerHTML = ''; el.className = 'integridad-card'; el.removeAttribute('role'); return;
   }
   el.className = `integridad-card ${window.ValiaIntegridad.claseTarjeta(planilla.integridad)}`;
   el.setAttribute('role', window.ValiaIntegridad.rolTarjeta(planilla.integridad));
@@ -119,22 +88,27 @@ function renderizarIntegridad() {
 function renderizarResumen() {
   const resumenEl = $('resumen');
   const cantidad = planilla.totalErrores;
+  const esCompletada = planilla.estado === 'completada';
   const empleadosConErrores = planilla.empleados.filter((_, i) => erroresDeEmpleado(i).length > 0).length;
+  
   resumenEl.hidden = false;
   resumenEl.className = cantidad > 0 ? 'warning' : 'success';
 
   const titulo = document.createElement('strong');
   const detalle = document.createElement('span');
+  
   if (cantidad > 0) {
     titulo.textContent = `${cantidad} ${cantidad === 1 ? 'error pendiente' : 'errores pendientes'} en ${empleadosConErrores} ${empleadosConErrores === 1 ? 'empleado' : 'empleados'}`;
     detalle.textContent = modoEdicion
       ? 'Selecciona la celda resaltada para corregirla. Los cambios se guardan por celda.'
-      : `Selecciona «Editar planilla» para ${cantidad === 1 ? 'corregirlo' : 'corregirlos'}.`;
+      : `Selecciona «Editar planilla» para corregir.`;
   } else {
-    titulo.textContent = modoEdicion ? 'Modo edición activo' : 'Planilla sin errores';
-    detalle.textContent = modoEdicion
-      ? 'Selecciona cualquier celda para cambiarla. Los cambios se guardan por celda.'
-      : 'Puedes revisar los datos o descargar el Excel SIPE.';
+    titulo.textContent = esCompletada ? 'Planilla completada (Solo lectura)' : 'Planilla sin errores (Lista para descargar)';
+    detalle.textContent = esCompletada 
+      ? 'El archivo final ya fue generado y descargado.' 
+      : modoEdicion
+        ? 'Selecciona cualquier celda para cambiarla. Los cambios se guardan por celda.'
+        : 'Puedes revisar los datos o descargar el Excel SIPE.';
   }
 
   const copia = document.createElement('div');
@@ -144,23 +118,59 @@ function renderizarResumen() {
 }
 
 function renderizarBotones() {
-  $('btn-modo').disabled = editorActivo || !planilla;
-  $('btn-modo').textContent = modoEdicion ? 'Terminar edición' : 'Editar planilla';
-  $('btn-modo').setAttribute('aria-pressed', String(modoEdicion));
-  $('modo-titulo').textContent = modoEdicion ? 'EDITANDO PLANILLA' : 'CONSULTA DE PLANILLA';
-  $('btn-marcar').disabled = !modoEdicion || editorActivo || planilla.totalErrores > 0;
-  const alterada = window.ValiaIntegridad?.esAlterada(planilla.integridad) ?? false;
-  $('btn-descargar').disabled =
-    editorActivo || planilla.totalErrores > 0 || planilla.estado === 'pendiente' || alterada;
-  $('btn-descargar').title = alterada
-    ? 'No disponible: se detectó una alteración en el archivo original.'
-    : '';
+  const esCompletada = planilla.estado === 'completada';
+  const hayErrores = planilla.totalErrores > 0;
+  const btnModo = $('btn-modo');
+  const btnMarcar = $('btn-marcar');
+  const btnDescargar = $('btn-descargar');
+
+  if (esCompletada) {
+    btnModo.style.display = 'none';
+    btnMarcar.style.display = 'none';
+    btnDescargar.style.display = 'inline-block';
+    btnDescargar.disabled = false;
+    $('modo-titulo').textContent = 'CONSULTA DE PLANILLA (SOLO LECTURA)';
+    return;
+  }
+
+  if (modoEdicion) {
+    btnModo.style.display = 'inline-block';
+    btnModo.textContent = 'Terminar edición';
+    
+    if (hayErrores) {
+      btnMarcar.style.display = 'inline-block';
+      btnMarcar.disabled = true;
+      btnDescargar.style.display = 'none';
+    } else {
+      btnMarcar.style.display = 'inline-block';
+      btnMarcar.disabled = false;
+      btnDescargar.style.display = 'none';
+    }
+    
+    $('modo-titulo').textContent = 'EDITANDO PLANILLA';
+    return;
+  }
+
+  btnModo.style.display = 'inline-block';
+  btnModo.textContent = 'Editar planilla';
+  btnModo.disabled = editorActivo || !planilla; 
+  
+  if (hayErrores) {
+    btnMarcar.style.display = 'none';
+    btnDescargar.style.display = 'none';
+  } else {
+    btnMarcar.style.display = 'inline-block';
+    btnMarcar.disabled = true;
+    btnDescargar.style.display = 'inline-block';
+    btnDescargar.disabled = false;
+  }
+  
+  $('modo-titulo').textContent = 'CONSULTA DE PLANILLA';
 }
 
 function renderizarTablaCompleta() {
   const tabla = $('tabla');
   tabla.innerHTML = '';
-
   const thead = document.createElement('thead');
   const filaHead = document.createElement('tr');
   const thNum = document.createElement('th');
@@ -176,13 +186,10 @@ function renderizarTablaCompleta() {
   tabla.appendChild(thead);
 
   const tbody = document.createElement('tbody');
-
   planilla.empleados.forEach((emp, i) => {
     const tr = document.createElement('tr');
     tr.dataset.indice = String(i);
-
     const erroresEmp = erroresDeEmpleado(i);
-
     const tdNum = document.createElement('td');
     tdNum.textContent = planilla.filas[i] ?? i + 1;
     if (erroresEmp.length > 0) tdNum.classList.add('fila-error');
@@ -194,21 +201,16 @@ function renderizarTablaCompleta() {
       pintarCelda(td, i, col);
       tr.appendChild(td);
     }
-
     tbody.appendChild(tr);
   });
-
   tabla.appendChild(tbody);
 }
 
-/**
- * Pinta una celda en modo "solo lectura".
- * Solo agrega interacción cuando la persona activó el modo edición.
- */
 function pintarCelda(td, indice, col) {
   const emp = planilla.empleados[indice];
   const valor = emp[col.campo];
   const err = errorEnCampo(indice, col.campo);
+  const esCompletada = planilla.estado === 'completada';
 
   td.innerHTML = '';
   td.className = '';
@@ -216,12 +218,17 @@ function pintarCelda(td, indice, col) {
   td.onclick = null;
 
   td.textContent = valor === null || valor === undefined ? '—' : String(valor);
-  td.style.cursor = modoEdicion ? 'pointer' : 'default';
+  
+  const puedeEditar = modoEdicion && !esCompletada;
+  
+  td.style.cursor = puedeEditar ? 'pointer' : 'default';
   td.removeAttribute('tabindex');
-  if (modoEdicion) {
+  
+  if (puedeEditar) {
     td.tabIndex = 0;
     td.title = 'Clic o Enter para editar';
   }
+
   if (err) {
     td.classList.add('celda-error');
     td.title = err.mensaje;
@@ -230,20 +237,18 @@ function pintarCelda(td, indice, col) {
     detalle.style.display = 'block';
     td.appendChild(detalle);
   }
+
   td.onkeydown = null;
-  if (modoEdicion) {
+  if (puedeEditar) {
     td.onclick = () => abrirEditor(td, indice, col);
     td.onkeydown = e => {
       if (e.target === td && e.key === 'Enter') { e.preventDefault(); abrirEditor(td, indice, col); }
     };
   }
 }
-// ============================================================
-// EDITOR INLINE
-// ============================================================
 
 function abrirEditor(td, indice, col) {
-  if (!modoEdicion || editorActivo || td.querySelector('input, select')) return;
+  if (!modoEdicion || editorActivo || planilla.estado === 'completada' || td.querySelector('input, select')) return;
   editorActivo = true;
   renderizarBotones();
 
@@ -251,7 +256,6 @@ function abrirEditor(td, indice, col) {
   const valorActual = emp[col.campo];
 
   let control;
-
   if (col.tipo === 'select') {
     control = document.createElement('select');
     control.className = 'celda-input';
@@ -262,19 +266,16 @@ function abrirEditor(td, indice, col) {
     }
     for (const op of col.opciones) {
       const opt = document.createElement('option');
-      opt.value = op;
-      opt.textContent = op;
+      opt.value = op; opt.textContent = op;
       if (op === valorActual) opt.selected = true;
       control.appendChild(opt);
     }
   } else {
     control = document.createElement('input');
     control.type = 'text';
-    if (col.tipo === 'number') control.inputMode = 'decimal';
-    if (col.tipo === 'number') control.step = '0.01';
+    if (col.tipo === 'number') { control.inputMode = 'decimal'; control.step = '0.01'; }
     if (col.placeholder) control.placeholder = col.placeholder;
-    control.value =
-      valorActual === null || valorActual === undefined ? '' : valorActual;
+    control.value = valorActual === null || valorActual === undefined ? '' : valorActual;
     control.className = 'celda-input';
   }
 
@@ -295,64 +296,43 @@ function abrirEditor(td, indice, col) {
 
   const guardar = async () => {
     if (guardando) return;
-
     const nuevoValor = control.value;
-
-    const actualStr =
-      valorActual === null || valorActual === undefined
-        ? ''
-        : String(valorActual);
+    const actualStr = valorActual === null || valorActual === undefined ? '' : String(valorActual);
 
     if (String(nuevoValor) === actualStr) {
-      guardando = true;
-      editorActivo = false;
-      renderizarBotones();
-      pintarCelda(td, indice, col);
-      return;
+      guardando = true; editorActivo = false; renderizarBotones(); pintarCelda(td, indice, col); return;
     }
 
     guardando = true;
-
     try {
-      const res = await fetch(
-        `/api/planillas/${encodeURIComponent(planillaId)}/empleados/${indice}`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ campo: col.campo, valor: nuevoValor })
-        }
-      );
+      const res = await fetch(`/api/planillas/${encodeURIComponent(planillaId)}/empleados/${indice}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ campo: col.campo, valor: nuevoValor })
+      });
       const data = await res.json();
       if (!res.ok) throw new Error(data.mensaje || 'Error al actualizar');
 
+      // 👇 LA SOLUCIÓN DEFINITIVA: Actualizamos la planilla y repintamos TODO
       actualizarPlanilla(data.planilla);
-
+      
       renderizarTablaCompleta();
-
-      renderizarMeta();
-      renderizarIntegridad();
-      renderizarResumen();
+      renderizarMeta(); 
+      renderizarIntegridad(); 
+      renderizarResumen(); 
       renderizarBotones();
-
-      // ⚠️ NO reabrir automáticamente — el usuario decide si hace clic
     } catch (err) {
       alert('No se pudo guardar: ' + err.message);
       pintarCelda(td, indice, col);
     } finally {
-      editorActivo = false;
+      editorActivo = false; 
       renderizarBotones();
     }
   };
 
   control.addEventListener('keydown', e => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      guardar();
-    }
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      cancelar();
-    }
+    if (e.key === 'Enter') { e.preventDefault(); guardar(); }
+    if (e.key === 'Escape') { e.preventDefault(); cancelar(); }
   });
 
   control.addEventListener('blur', () => {
@@ -363,32 +343,39 @@ function abrirEditor(td, indice, col) {
   });
 }
 
-// ============================================================
-// BOTONES SUPERIORES
-// ============================================================
-
 $('btn-modo').addEventListener('click', () => {
-  if (editorActivo || !planilla) return;
+  if (editorActivo || !planilla || planilla.estado === 'completada') return;
   modoEdicion = !modoEdicion;
-  renderizarResumen();
-  renderizarBotones();
+  renderizarResumen(); 
+  renderizarBotones(); 
   renderizarTablaCompleta();
 });
 
 $('btn-marcar').addEventListener('click', async () => {
+  const btn = $('btn-marcar');
+  btn.disabled = true;
+  btn.textContent = 'Validando...';
+
   try {
-    const res = await fetch(
-      `/api/planillas/${encodeURIComponent(planillaId)}/marcar-corregida`,
-      { method: 'POST' }
-    );
+    const res = await fetch(`/api/planillas/${encodeURIComponent(planillaId)}/marcar-corregida`, { method: 'POST' });
     const data = await res.json();
     if (!res.ok) throw new Error(data.mensaje || 'No se pudo marcar');
-
+    
     actualizarPlanilla(data.planilla);
+    
+    const link = document.createElement('a');
+    link.href = `/api/planillas/${encodeURIComponent(planillaId)}/descargar`;
+    link.download = `Extraccion_${planilla.nombreArchivo.replace(/\.[^/.]+$/, "")}.xlsx`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
     renderizarTodo();
-    alert('Planilla marcada como corregida. Ya puedes descargarla.');
-  } catch (err) {
-    alert(err.message);
+  } catch (err) { 
+    alert(err.message); 
+  } finally {
+    btn.textContent = 'Marcar corregida';
+    renderizarBotones();
   }
 });
 
@@ -396,43 +383,28 @@ $('btn-descargar').addEventListener('click', () => {
   window.location.href = `/api/planillas/${encodeURIComponent(planillaId)}/descargar`;
 });
 
-// ============================================================
-// RENDER COMPLETO
-// ============================================================
-
 function renderizarTodo() {
-  renderizarMeta();
-  renderizarIntegridad();
-  renderizarResumen();
-  renderizarBotones();
+  renderizarMeta(); 
+  renderizarIntegridad(); 
+  renderizarResumen(); 
+  renderizarBotones(); 
   renderizarTablaCompleta();
 }
 
-// ============================================================
-// CARGA INICIAL
-// ============================================================
-
 async function cargar() {
   if (!planillaId) {
-    $('loading').hidden = true;
-    $('error').hidden = false;
-    $('error').textContent = 'Falta el ID de la planilla.';
-    return;
+    $('loading').hidden = true; $('error').hidden = false; $('error').textContent = 'Falta el ID de la planilla.'; return;
   }
-
   try {
     const res = await fetch(`/api/planillas/${encodeURIComponent(planillaId)}`);
     const data = await res.json();
     if (!res.ok) throw new Error(data.mensaje || 'Planilla no encontrada');
-
-    planilla = data.planilla;
-    $('loading').hidden = true;
-    $('content').hidden = false;
+    
+    actualizarPlanilla(data.planilla);
+    $('loading').hidden = true; $('content').hidden = false;
     renderizarTodo();
   } catch (err) {
-    $('loading').hidden = true;
-    $('error').hidden = false;
-    $('error').textContent = 'No se pudo cargar la planilla: ' + err.message;
+    $('loading').hidden = true; $('error').hidden = false; $('error').textContent = 'No se pudo cargar la planilla: ' + err.message;
   }
 }
 

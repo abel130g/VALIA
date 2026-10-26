@@ -65,6 +65,7 @@ export async function listarPlanillasApp(organizacionId: string) {
             p.estado_integridad, p.fecha_verificacion,
             e.codigo AS estado,
             o.razon_social, dpr.datos_adicionales,
+            u.nombres AS subido_por_nombres, u.apellidos AS subido_por_apellidos,
             (SELECT COUNT(*)::int
                FROM valia.registros_planilla rp
               WHERE rp.planilla_id = p.id) AS total_registros
@@ -72,25 +73,26 @@ export async function listarPlanillasApp(organizacionId: string) {
        JOIN valia.estados_planilla e ON e.id = p.estado_id
        JOIN valia.organizaciones o ON o.id = p.organizacion_id
        LEFT JOIN valia.datos_patronales_reportados dpr ON dpr.planilla_id = p.id
+       JOIN valia.usuario_organizacion uo ON uo.id = p.cargada_por_usuario_organizacion_id
+       JOIN valia.usuarios u ON u.id = uo.usuario_id
       WHERE p.organizacion_id = $1
       ORDER BY p.fecha_carga DESC`,
     [organizacionId]
   );
 
-  // Usamos Promise.all para verificar la integridad de todas en paralelo
   return Promise.all(
     r.rows.map(async (row) => {
       const meta = objeto(row.datos_adicionales) as MetadataPlanilla;
       const errores = Array.isArray(meta.errores) ? meta.errores : [];
 
-      // ⚠️ AQUÍ ESTÁ LA CORRECCIÓN: Re-verificamos el archivo para el listado
       let integridad;
       try {
         integridad = (await verificarIntegridadPlanilla(row.id, organizacionId)) ?? undefined;
       } catch (e) {
-        // Si falla (ej. no hay ruta), usamos lo que diga la BD
         integridad = armarIntegridad(row.estado_integridad, row.fecha_verificacion);
       }
+
+      const nombreCompleto = `${row.subido_por_nombres || ''} ${row.subido_por_apellidos || ''}`.trim();
 
       return {
         id: row.id,
@@ -102,7 +104,8 @@ export async function listarPlanillasApp(organizacionId: string) {
         totalEmpleados: Number(row.total_registros ?? 0),
         totalErrores: errores.length,
         totalAnomalias: Number(meta.totalAnomalias ?? 0),
-        integridad, // <-- El frontend recibirá "ALTERADA" aquí
+        integridad,
+        subidoPor: nombreCompleto || "Usuario del sistema",
       };
     })
   );

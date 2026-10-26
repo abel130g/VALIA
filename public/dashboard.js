@@ -165,7 +165,10 @@ function renderizar() {
           ${escapeHtml(p.nombreEmpresa)} <span>·</span> ${escapeHtml(p.periodo)} <span>·</span> ${Number(p.totalEmpleados || 0)} empleados
         </span>
         <span class="planilla-meta small">
-          ${fechaBonita(p.fechaCarga)} <span>·</span> ${Number(p.totalErrores || 0)} errores <span>·</span> ID ${escapeHtml(String(p.id).slice(0, 8))}…
+          Subido por: <strong style="color: var(--navy);">${escapeHtml(p.subidoPor || 'Desconocido')}</strong> <span>·</span> ${fechaBonita(p.fechaCarga)}
+        </span>
+        <span class="planilla-meta small">
+          ${Number(p.totalErrores || 0)} errores <span>·</span> ID ${escapeHtml(String(p.id).slice(0, 8))}…
         </span>
         ${integridad ? integridad.htmlCompacto(p.integridad) : ''}
       </div>
