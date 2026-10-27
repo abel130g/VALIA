@@ -12,7 +12,7 @@ function crearEmpleadoValido(): EmpleadoSIPE {
   return {
     tipoDocumento: "Cédula",
     numeroDocumento: "8-123-4567",
-    numeroSeguroSocial: "81234567",
+    numeroSeguroSocial: "811234567",
 
     nombre: "JUAN",
     apellido: "PEREZ",

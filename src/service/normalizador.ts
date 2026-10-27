@@ -389,17 +389,7 @@ export function validarEmpleado(empleado: EmpleadoSIPE, numeroFila: number): Err
     errores.push({ fila: numeroFila, campo: "numeroSeguroSocial", mensaje: "Falta el número de seguro social.", valor: empleado.numeroSeguroSocial });
   } else if (!/^\d{8,10}$/.test(empleado.numeroSeguroSocial)) {
     errores.push({ fila: numeroFila, campo: "numeroSeguroSocial", mensaje: "El NSS debe tener entre 8 y 10 dígitos numéricos.", valor: empleado.numeroSeguroSocial });
-  } else if (empleado.tipoDocumento === "Cédula" && empleado.numeroDocumento) {
-    // 👇 REGLA ESTRICTA: NSS debe coincidir con la Cédula 👇
-    const cedulaLimpia = empleado.numeroDocumento.replace(/-/g, "");
-    if (empleado.numeroSeguroSocial !== cedulaLimpia) {
-      errores.push({ 
-        fila: numeroFila, 
-        campo: "numeroSeguroSocial", 
-        mensaje: "El NSS de un ciudadano debe coincidir con su Cédula sin guiones.", 
-        valor: empleado.numeroSeguroSocial 
-      });
-    }
+
   }
 
   if (!empleado.nombre) {
