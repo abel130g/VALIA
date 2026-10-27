@@ -1,9 +1,9 @@
 {
-  "fecha": "2026-10-27T02:48:22.018Z",
-  "base": "http://localhost:3000",
-  "alcance": "Accesos HTTP, trazabilidad, rechazo temprano de payloads y permisos SQL sobre fixture sintético; no cubre carga, integridad completa S5 ni auditoría de dependencias.",
-  "total": 41,
-  "passed": 40,
+  "fecha": "2026-10-27T03:03:48.812Z",
+  "base": "http://localhost:3001",
+  "alcance": "Accesos HTTP, trazabilidad, payloads, integridad y permisos/operaciones SQL sobre fixture sintético; operaciones SQL revertidas. No cubre carga/extracción ni todos los casos S5.",
+  "total": 51,
+  "passed": 48,
   "limpieza": true,
   "resultados": [
     {
@@ -292,6 +292,76 @@
       "esperado": "sin UPDATE, DELETE ni TRUNCATE",
       "obtenido": "{\"modificar\":true,\"borrar\":true,\"vaciar\":true}",
       "resultado": "FAILED"
+    },
+    {
+      "id": "D-02",
+      "caso": "Operación directa de bitácora: UPDATE",
+      "esperado": "bloqueada",
+      "obtenido": "bloqueado (P0001)",
+      "resultado": "PASSED"
+    },
+    {
+      "id": "D-03",
+      "caso": "Operación directa de bitácora: DELETE",
+      "esperado": "bloqueada",
+      "obtenido": "permitido (revertido)",
+      "resultado": "FAILED"
+    },
+    {
+      "id": "D-04",
+      "caso": "Operación directa de bitácora: TRUNCATE",
+      "esperado": "bloqueada",
+      "obtenido": "permitido (revertido)",
+      "resultado": "FAILED"
+    },
+    {
+      "id": "I-01",
+      "caso": "Original intacto",
+      "esperado": "VERIFICADA",
+      "obtenido": "VERIFICADA",
+      "resultado": "PASSED"
+    },
+    {
+      "id": "I-02",
+      "caso": "Un byte alterado se detecta",
+      "esperado": "ALTERADA",
+      "obtenido": "ALTERADA",
+      "resultado": "PASSED"
+    },
+    {
+      "id": "I-03",
+      "caso": "Integridad bloquea GET /descargar",
+      "esperado": "409 INTEGRIDAD_ALTERADA",
+      "obtenido": 409,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "I-04",
+      "caso": "Integridad bloquea PATCH /empleados/0",
+      "esperado": "409 INTEGRIDAD_ALTERADA",
+      "obtenido": 409,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "I-05",
+      "caso": "Integridad bloquea POST /marcar-corregida",
+      "esperado": "409 INTEGRIDAD_ALTERADA",
+      "obtenido": 409,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "I-06",
+      "caso": "Alteración queda en la bitácora",
+      "esperado": "INTEGRIDAD_ALTERADA",
+      "obtenido": 200,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "I-07",
+      "caso": "Original restaurado",
+      "esperado": "VERIFICADA",
+      "obtenido": "VERIFICADA",
+      "resultado": "PASSED"
     }
   ]
 }

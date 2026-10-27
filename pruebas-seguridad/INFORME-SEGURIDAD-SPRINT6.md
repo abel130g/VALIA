@@ -26,15 +26,15 @@ Un nombre de 256 caracteres y otro con NUL provocaron HTTP 500. Se agregaron lí
 
 Las pruebas positivas conservan exactamente `JOSÉ ÑÁÑEZ`, `O'NEILL` y `PÉREZ-GÓMEZ`. Para el número de documento se permite un conjunto acotado de caracteres también cuando el tipo es pasaporte.
 
-### Permisos SQL de bitácora (ABIERTO)
+### Protección parcial de bitácora después de migración 007 (ABIERTO)
 
-`valia_app` tiene UPDATE, DELETE y TRUNCATE sobre `valia.eventos_planilla` y es propietario de la tabla local. El caso D-01 falla deliberadamente hasta corregir los permisos. La API no ofrece escritura directa de eventos (POST/PATCH/DELETE devuelven 404), pero esto no protege contra modificación directa con las credenciales de BD.
+`valia_app` tiene UPDATE, DELETE y TRUNCATE sobre `valia.eventos_planilla` y es propietario de la tabla local. El caso D-01 falla hasta corregir los permisos. Después de incorporar main y aplicar 007, D-02 comprueba que UPDATE de una fila se bloquea por trigger (P0001); D-03 y D-04 confirman que DELETE y TRUNCATE se permiten. Las operaciones se revirtieron usando SAVEPOINT/ROLLBACK; no se perdieron eventos. La API no ofrece escritura directa de eventos (POST/PATCH/DELETE devuelven 404), pero esto no protege contra modificación directa con las credenciales de BD.
 
 Coordinar con Miriam/Diego una migración de permisos sin datos, con un propietario administrativo separado del rol runtime. Revisar también el borrado en cascada de eventos al eliminar/reemplazar planillas: quitar permisos directos de DELETE no resuelve por sí solo la conservación histórica. No se importó el SQL completo compartido, que contiene datos y sesiones.
 
 ## Límites de esta matriz
 
-Fixtures sintéticos creados directamente en la BD local; no se valida la carga/extracción de CSV/XLSX/PDF ni la creación de eventos de carga por la aplicación. Se cubren acceso HTTP, aislamiento entre organizaciones, sesión ausente/manipulada, parámetros, ausencia de escritura HTTP de eventos, entradas de edición y permisos efectivos SQL.
+Fixtures sintéticos creados directamente en la BD local; no se valida la carga/extracción de CSV/XLSX/PDF ni la creación de eventos de carga por la aplicación. Se cubren acceso HTTP, aislamiento entre organizaciones, sesión ausente/manipulada, parámetros, ausencia de escritura HTTP de eventos, entradas de edición, permisos y operaciones efectivas SQL, detección de un byte alterado, bloqueo 409 de descarga/edición/revalidación, registro de alteración y restauración.
 
 No confundir las 59 pruebas de regresión con 59 pruebas nuevas de seguridad. No declarar repetidos los 40 casos de Sprint 5 hasta ejecutarlos sobre la versión final; incluyen integridad y archivos de ataque que esta matriz aún no cubre.
 
@@ -62,3 +62,15 @@ No hacer push de `.env`, `storage/` ni objetos de ataque. Todavía no hay MR de 
 - body-parser: https://github.com/expressjs/body-parser/security/advisories/GHSA-27r3-jxmh-p828 (afecta <2.4.0 en la rama 2.x; el parser JSON global usa las opciones por defecto).
 - multer: https://github.com/expressjs/multer/security/advisories/GHSA-q7qp-rjg7-q26m (afecta <2.5.0 con filtro asíncrono; VALIA usa filtro síncrono, condición vulnerable no identificada en este código). Se actualizó preventivamente.
 - Evidencia de auditoría instalada: `audit-sprint6.json`.
+
+## Validación tras incorporar main
+
+Se incorporó `origin/main` en commit local `4599c96`, conservando las correcciones de seguridad. El conflicto de fixture NSS se resolvió manteniendo las pruebas y la regla de negocio de main. La restauración del normalizador ya está integrada por el equipo y no es una diferencia final de esta rama contra main.
+
+Se creó un respaldo privado de la BD fuera del repositorio y se aplicó la versión de `database/007_trazabilidad.sql` integrada en main, que incluye correcciones adicionales de nombres de FK frente al archivo compartido. No se importó `valia_db_completo.sql`.
+
+Resultado posterior: build OK, regresión 59/59, seguridad 48/51 con limpieza OK, ejecutada sobre compilación actual en puerto temporal 3001. Fallan exclusivamente D-01 (permisos), D-03 (DELETE directo permitido) y D-04 (TRUNCATE permitido). D-02 demuestra que el trigger sí bloquea UPDATE. Las siete pruebas I-01 a I-07 pasan. No presentar 48/51 como cierre aprobado.
+
+La configuración CI recibida de main ahora levanta PostgreSQL 18 y aplica 001, 002, 006 y 007. La base local usa PostgreSQL 16. Ese pipeline ejecuta npm test y db:test; todavía no ejecuta pruebas-sprint6.mjs. No se verificó el estado remoto del pipeline ni se atribuye al agente la implementación de CI.
+
+Siguiente coordinación: incorporar restricción de privilegios con rol runtime separado del propietario/administrador y definir conservación histórica. El servicio de CI usa `POSTGRES_USER=valia_app` como rol inicial de la imagen PostgreSQL: debe revisarse al integrar pruebas de privilegios, porque ese rol de arranque tiene capacidades administrativas y no representa un runtime restringido.

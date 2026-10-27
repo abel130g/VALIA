@@ -1,9 +1,9 @@
 # Seguridad Sprint 6 - Acceso y trazabilidad
 
-Accesos HTTP, trazabilidad, rechazo temprano de payloads y permisos SQL sobre fixture sintético; no cubre carga, integridad completa S5 ni auditoría de dependencias.
+Accesos HTTP, trazabilidad, payloads, integridad y permisos/operaciones SQL sobre fixture sintético; operaciones SQL revertidas. No cubre carga/extracción ni todos los casos S5.
 
-Fecha UTC: 2026-10-27T02:48:22.018Z
-Resultado: 40/41 PASSED. Limpieza: OK.
+Fecha UTC: 2026-10-27T03:03:48.812Z
+Resultado: 48/51 PASSED. Limpieza: OK.
 
 | ID | Caso | Esperado | Obtenido | Resultado |
 |---|---|---|---|---|
@@ -48,3 +48,13 @@ Resultado: 40/41 PASSED. Limpieza: OK.
 | S-16 | Conserva nombre legítimo: O'NEILL | 200 y valor exacto | 200 | PASSED |
 | S-17 | Conserva nombre legítimo: PÉREZ-GÓMEZ | 200 y valor exacto | 200 | PASSED |
 | D-01 | Permisos SQL de bitácora | sin UPDATE, DELETE ni TRUNCATE | {"modificar":true,"borrar":true,"vaciar":true} | FAILED |
+| D-02 | Operación directa de bitácora: UPDATE | bloqueada | bloqueado (P0001) | PASSED |
+| D-03 | Operación directa de bitácora: DELETE | bloqueada | permitido (revertido) | FAILED |
+| D-04 | Operación directa de bitácora: TRUNCATE | bloqueada | permitido (revertido) | FAILED |
+| I-01 | Original intacto | VERIFICADA | VERIFICADA | PASSED |
+| I-02 | Un byte alterado se detecta | ALTERADA | ALTERADA | PASSED |
+| I-03 | Integridad bloquea GET /descargar | 409 INTEGRIDAD_ALTERADA | 409 | PASSED |
+| I-04 | Integridad bloquea PATCH /empleados/0 | 409 INTEGRIDAD_ALTERADA | 409 | PASSED |
+| I-05 | Integridad bloquea POST /marcar-corregida | 409 INTEGRIDAD_ALTERADA | 409 | PASSED |
+| I-06 | Alteración queda en la bitácora | INTEGRIDAD_ALTERADA | 200 | PASSED |
+| I-07 | Original restaurado | VERIFICADA | VERIFICADA | PASSED |

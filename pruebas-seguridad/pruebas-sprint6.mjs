@@ -5,7 +5,7 @@
 import 'dotenv/config';
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
-import { writeFileSync, mkdirSync, unlinkSync } from 'node:fs';
+import { writeFileSync, mkdirSync, unlinkSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
@@ -173,6 +173,53 @@ async function principal() {
     has_table_privilege(current_user,'valia.eventos_planilla','TRUNCATE') AS vaciar`)).rows[0];
   registrar('D-01','Permisos SQL de bitácora','sin UPDATE, DELETE ni TRUNCATE',JSON.stringify(permisos),
     !permisos.modificar && !permisos.borrar && !permisos.vaciar);
+  // Operaciones reales, con SAVEPOINT y ROLLBACK: ninguna modificación se conserva.
+  const auditor = await pool.connect();
+  try {
+    await auditor.query('BEGIN');
+    for (const [codigo,operacion,sql,parametros] of [
+      ['D-02','UPDATE',"UPDATE valia.eventos_planilla SET descripcion='MANIPULADO' WHERE planilla_id=$1 AND tipo_evento='PRUEBA_SEGURIDAD_S6'",[id]],
+      ['D-03','DELETE',"DELETE FROM valia.eventos_planilla WHERE planilla_id=$1 AND tipo_evento='PRUEBA_SEGURIDAD_S6'",[id]],
+      ['D-04','TRUNCATE','TRUNCATE TABLE valia.eventos_planilla',[]],
+    ]) {
+      await auditor.query('SAVEPOINT ataque');
+      let bloqueada=false, obtenido='permitido (revertido)';
+      try {
+        await auditor.query("SET LOCAL lock_timeout='2s'");
+        await auditor.query(sql,parametros);
+      } catch (e) {
+        bloqueada=e.code==='42501' || (operacion==='UPDATE' && e.code==='P0001' && e.message==='Los eventos de auditoría no pueden ser modificados.');
+        obtenido=bloqueada ? `bloqueado (${e.code})` : `error inesperado (${e.code})`;
+      } finally { await auditor.query('ROLLBACK TO SAVEPOINT ataque'); }
+      registrar(codigo,'Operación directa de bitácora: '+operacion,'bloqueada',obtenido,bloqueada);
+    }
+  } finally { await auditor.query('ROLLBACK'); auditor.release(); }
+
+  // Integridad sobre el original sintético, sin alterar archivos de otras planillas.
+  r=await pedir(url,{cookie:a});
+  registrar('I-01','Original intacto','VERIFICADA',r.datos?.planilla?.integridad?.estado,
+    r.status===200 && r.datos?.planilla?.integridad?.estado==='VERIFICADA');
+  const respaldo=readFileSync(ruta);
+  try {
+    writeFileSync(ruta,Buffer.concat([respaldo,Buffer.from(' ')]));
+    r=await pedir(url,{cookie:a});
+    registrar('I-02','Un byte alterado se detecta','ALTERADA',r.datos?.planilla?.integridad?.estado,
+      r.status===200 && r.datos?.planilla?.integridad?.estado==='ALTERADA');
+    for(const [codigo,method,sufijo,json] of [
+      ['I-03','GET','/descargar'],['I-04','PATCH','/empleados/0',{campo:'nombre',valor:'PEDRO'}],
+      ['I-05','POST','/marcar-corregida'],
+    ]) {
+      r=await pedir(url+sufijo,{cookie:a,method,json});
+      registrar(codigo,'Integridad bloquea '+method+' '+sufijo,'409 INTEGRIDAD_ALTERADA',r.status,
+        r.status===409 && r.datos?.codigo==='INTEGRIDAD_ALTERADA' && !fugas.test(r.texto));
+    }
+    r=await pedir(url+'/eventos',{cookie:a});
+    registrar('I-06','Alteración queda en la bitácora','INTEGRIDAD_ALTERADA',r.status,
+      r.status===200 && r.datos?.eventos?.some(e=>e.tipo_evento==='INTEGRIDAD_ALTERADA'));
+  } finally { writeFileSync(ruta,respaldo); }
+  r=await pedir(url,{cookie:a});
+  registrar('I-07','Original restaurado','VERIFICADA',r.datos?.planilla?.integridad?.estado,
+    r.status===200 && r.datos?.planilla?.integridad?.estado==='VERIFICADA');
 }
 try {
   await principal();
@@ -190,7 +237,7 @@ try {
   }
   await pool.end();
   const passed=resultados.filter(x=>x.resultado==='PASSED').length;
-  const reporte={fecha:new Date().toISOString(),base:BASE,alcance:'Accesos HTTP, trazabilidad, rechazo temprano de payloads y permisos SQL sobre fixture sintético; no cubre carga, integridad completa S5 ni auditoría de dependencias.',total:resultados.length,passed,limpieza,resultados};
+  const reporte={fecha:new Date().toISOString(),base:BASE,alcance:'Accesos HTTP, trazabilidad, payloads, integridad y permisos/operaciones SQL sobre fixture sintético; operaciones SQL revertidas. No cubre carga/extracción ni todos los casos S5.',total:resultados.length,passed,limpieza,resultados};
   writeFileSync('pruebas-seguridad/resultados-sprint6.json',JSON.stringify(reporte,null,2)+'\n');
   writeFileSync('pruebas-seguridad/resultados-sprint6.md',[
     '# Seguridad Sprint 6 - Acceso y trazabilidad','',reporte.alcance,'',`Fecha UTC: ${reporte.fecha}`,
