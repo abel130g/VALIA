@@ -12,6 +12,28 @@ function estadoLabel(estado) {
   }[estado] || { texto: estado || 'Sin estado', clase: ''};
 }
 
+/** "2 errores · 1 anomalía CSS" o "Sin errores ni anomalías". */
+function resumenProblemas(p) {
+  const e = Number(p.totalErrores || 0);
+  const a = Number(p.totalAnomalias || 0);
+  if (e === 0 && a === 0) return 'Sin errores ni anomalías';
+  const partes = [];
+  if (e > 0) partes.push(`${e} ${e === 1 ? 'error' : 'errores'}`);
+  if (a > 0) partes.push(`${a} ${a === 1 ? 'anomalía CSS' : 'anomalías CSS'}`);
+  return partes.join(' · ');
+}
+
+let avisoTimer = null;
+function aviso(mensaje, tipo = 'error') {
+  const el = $('aviso');
+  clearTimeout(avisoTimer);
+  if (!mensaje) { el.hidden = true; el.textContent = ''; return; }
+  el.className = `aviso dashboard-aviso ${tipo}`;
+  el.textContent = mensaje;
+  el.hidden = false;
+  if (tipo === 'success') avisoTimer = setTimeout(() => aviso(''), 6000);
+}
+
 function fechaBonita(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return 'Fecha no disponible';
@@ -132,17 +154,19 @@ function renderizar() {
 
   for (const p of filtradas) {
     const { texto, clase } = estadoLabel(p.estado);
+    const integridad = window.ValiaIntegridad;
+    const alterada = integridad ? integridad.esAlterada(p.integridad) : false;
     const card = document.createElement('article');
-    card.className = 'planilla-card';
+    card.className = alterada ? 'planilla-card integridad-alterada' : 'planilla-card';
 
     const botones = [];
     if (p.estado === 'pendiente') {
       botones.push(`<a class="primary" href="revision.html?id=${encodeURIComponent(p.id)}">Revisar</a>`);
-    } else if (p.estado === 'rechazada') {
+    } else if (p.estado === 'rechazada' || alterada) {
       botones.push(`<a class="primary" href="revision.html?id=${encodeURIComponent(p.id)}">Ver detalle</a>`);
     } else {
       botones.push(`<a class="primary" href="revision.html?id=${encodeURIComponent(p.id)}">Ver</a>`);
-      botones.push(`<a class="ghost" href="/api/planillas/${encodeURIComponent(p.id)}/descargar">Descargar</a>`);
+      botones.push(`<button type="button" class="ghost" data-descargar="${escapeHtml(p.id)}">${p.estado === 'completada' ? 'Descargar de nuevo' : 'Descargar'}</button>`);
     }
 
     botones.push(`
@@ -163,8 +187,12 @@ function renderizar() {
           ${escapeHtml(p.nombreEmpresa)} <span>·</span> ${escapeHtml(p.periodo)} <span>·</span> ${Number(p.totalEmpleados || 0)} empleados
         </span>
         <span class="planilla-meta small">
-          ${fechaBonita(p.fechaCarga)} <span>·</span> ${Number(p.totalErrores || 0)} errores <span>·</span> ID ${escapeHtml(String(p.id).slice(0, 8))}…
+          Subido por: <strong style="color: var(--navy);">${escapeHtml(p.subidoPor || 'Desconocido')}</strong> <span>·</span> ${fechaBonita(p.fechaCarga)}
         </span>
+        <span class="planilla-meta small">
+          ${resumenProblemas(p)} <span>·</span> ID ${escapeHtml(String(p.id).slice(0, 8))}…
+        </span>
+        ${integridad ? integridad.htmlCompacto(p.integridad) : ''}
       </div>
       <div class="planilla-actions">${botones.join('')}</div>
     `;
@@ -189,8 +217,8 @@ $('search').addEventListener('input', e => {
 async function cargar() {
   try {
     const res = await fetch('/api/planillas');
+    if (!res.ok) throw await window.ValiaMensajes.errorDeRespuesta(res);
     const data = await res.json();
-    if (!res.ok) throw new Error(data.mensaje || 'No se pudo cargar el historial');
     todas = Array.isArray(data.planillas) ? data.planillas : [];
     actualizarResumen();
     renderizar();
@@ -198,7 +226,7 @@ async function cargar() {
     $('empty').hidden = false;
     $('empty-action').hidden = true;
     $('empty-title').textContent = 'No se pudo cargar el historial.';
-    $('empty-copy').textContent = err.message || 'Intenta nuevamente.';
+    $('empty-copy').textContent = window.ValiaMensajes.desdeExcepcion(err);
   }
 }
 
@@ -224,16 +252,38 @@ document.addEventListener('click', async event => {
     const res = await fetch(`/api/planillas/${encodeURIComponent(id)}`, {
       method: 'DELETE'
     });
-    const data = await res.json();
-
-    if (!res.ok) throw new Error(data.mensaje || 'No se pudo eliminar');
+    if (!res.ok) throw await window.ValiaMensajes.errorDeRespuesta(res);
 
     todas = todas.filter(p => p.id !== id);
     actualizarResumen();
     renderizar();
+    aviso(`Se eliminó la planilla "${nombre}".`, 'success');
   } catch (err) {
-    alert('Error al eliminar: ' + err.message);
+    aviso(window.ValiaMensajes.desdeExcepcion(err), 'error');
     btn.disabled = false;
+  }
+});
+
+// ============================================================
+// DESCARGAR (fetch: si el backend rechaza, se muestra un aviso
+// claro en vez de navegar a una página con JSON)
+// ============================================================
+document.addEventListener('click', async event => {
+  const btn = event.target.closest('[data-descargar]');
+  if (!btn) return;
+  const id = btn.dataset.descargar;
+  const texto = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Generando…';
+  try {
+    const nombre = await window.ValiaMensajes.descargar(`/api/planillas/${encodeURIComponent(id)}/descargar`);
+    aviso(`Descarga iniciada: ${nombre}.`, 'success');
+    await cargar(); // la planilla pasa a "completada"
+  } catch (err) {
+    aviso(window.ValiaMensajes.desdeExcepcion(err), 'error');
+    btn.disabled = false;
+    btn.textContent = texto;
+    if (err && err.codigo === 'INTEGRIDAD_ALTERADA') cargar();
   }
 });
 

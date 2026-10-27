@@ -6,6 +6,8 @@
   <title>Mis planillas · VALIA</title>
   <link rel="stylesheet" href="styles.css" />
   <script src="auth.js" defer></script>
+  <script src="integridad.js" defer></script>
+  <script src="mensajes.js" defer></script>
   <script src="dashboard.js" defer></script>
 </head>
 <body>
@@ -135,6 +137,7 @@
           <button class="filter" data-filter="rechazada">Rechazadas <span id="filter-rechazada">0</span></button>
         </div>
 
+        <div id="aviso" class="aviso dashboard-aviso" role="alert" hidden></div>
         <div id="list" class="planilla-list"></div>
         <div id="empty" class="empty dashboard-empty" hidden>
           <div class="empty-icon" aria-hidden="true">

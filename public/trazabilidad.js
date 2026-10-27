@@ -1,0 +1,224 @@
+/**
+ * VALIA · Trazabilidad de la planilla (PB-08, Sprint 6 · Elbis, PO + Frontend)
+ *
+ * Consume GET /api/planillas/:id/eventos (backend de Miriam) y lo presenta como
+ * una línea de tiempo: QUÉ pasó → QUIÉN lo hizo → CUÁNDO → sobre QUÉ planilla.
+ *
+ * Decisiones de UX (criterios CA-S6-03 y CA-S6-04):
+ *  - Se traduce cada tipo_evento técnico a un texto que entiende el empleador.
+ *  - No se muestran valores corregidos (cédulas, NSS, montos) ni huellas SHA-256:
+ *    basta con saber "fila 4 · NSS". Los datos sensibles se quedan en el backend.
+ *  - CAMBIO_ESTADO no se muestra: el estado actual ya aparece en la cabecera y el
+ *    evento llega sin nombres de estado (solo IDs).
+ *  - Eventos duplicados que llegan casi al mismo tiempo (p. ej. PLANILLA_CARGADA
+ *    registrado por el repositorio y por el endpoint) se muestran una sola vez.
+ *  - Por defecto se ve un resumen (última acción) y la lista se despliega a pedido.
+ *
+ * Módulo puro + exportable a Node para pruebas (src/tests/frontendS6.test.ts).
+ */
+(function (global) {
+  'use strict';
+
+  const ETIQUETAS_CAMPO = {
+    tipoDocumento: 'Tipo de documento', numeroDocumento: 'Número de documento',
+    numeroSeguroSocial: 'Número de Seguro Social', nombre: 'Nombre', apellido: 'Apellido',
+    sueldo: 'Sueldo', horasExtras: 'Horas extras', impuestoSobreRenta: 'ISR',
+    decimoTercerMes: 'Décimo tercer mes', vacaciones: 'Vacaciones', comisiones: 'Comisiones',
+    bonificaciones: 'Bonificaciones', combustible: 'Combustible', dieta: 'Dieta',
+    salarioEnEspecie: 'Salario en especie', viaticos: 'Viáticos',
+    gastoRepresentacion: 'Gasto de representación',
+    impuestoSobreRentaGastoRepresentacion: 'ISR gasto de representación',
+    decimoTercerMesGastoRepresentacion: '13° mes gasto de representación',
+    primasProduccion: 'Primas de producción', dividendo: 'Dividendo',
+    participacionBeneficioIngresos: 'Participación en beneficios',
+    gratificacionAguinaldo: 'Aguinaldo', preaviso: 'Preaviso', indemnizacion: 'Indemnización'
+  };
+
+  /** tono: carga | edicion | ok | descarga | alerta | info */
+  const CATALOGO = {
+    PLANILLA_CARGADA: { titulo: 'Planilla cargada', tono: 'carga',
+      detalle: () => 'Se recibió el archivo y se registró su huella de integridad.' },
+    PLANILLA_REEMPLAZADA: { titulo: 'Nueva versión cargada', tono: 'carga',
+      detalle: () => 'Esta versión reemplazó a una anterior del mismo archivo que aún no estaba completada.' },
+    CAMPO_CORREGIDO: { titulo: 'Dato corregido', tono: 'edicion',
+      detalle: m => {
+        const partes = [];
+        if (m && Number.isFinite(Number(m.fila))) partes.push(`Fila ${Number(m.fila)}`);
+        if (m && typeof m.campo === 'string') partes.push(ETIQUETAS_CAMPO[m.campo] || 'Campo del registro');
+        return partes.length ? partes.join(' · ') : 'Se actualizó un campo del registro.';
+      } },
+    PLANILLA_CORREGIDA: { titulo: 'Planilla revalidada', tono: 'ok',
+      detalle: () => 'Se revalidó completa: sin errores ni anomalías de cálculo pendientes.' },
+    ARCHIVO_DESCARGADO: { titulo: 'Excel SIPE descargado', tono: 'descarga',
+      detalle: () => 'Se generó el archivo final para SIPE. La planilla queda en solo lectura.' },
+    INTEGRIDAD_VERIFICADA: { titulo: 'Integridad verificada', tono: 'ok',
+      detalle: () => 'El archivo original coincide con su huella digital.' },
+    INTEGRIDAD_ALTERADA: { titulo: 'Alteración detectada', tono: 'alerta',
+      detalle: () => 'El archivo original no coincide con su huella. Las acciones quedan bloqueadas.' }
+  };
+
+  const OCULTOS = new Set(['CAMBIO_ESTADO']);
+  const VENTANA_DUPLICADO_MS = 10000;
+  const VISIBLES_POR_DEFECTO = 3;
+
+  function escapar(s) {
+    return String(s ?? '').replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
+  function leerMetadata(raw) {
+    if (!raw) return {};
+    if (typeof raw === 'object') return raw;
+    try { return JSON.parse(raw); } catch { return {}; }
+  }
+
+  function actorDe(ev) {
+    const nombre = [ev.usuario_nombres, ev.usuario_apellidos].filter(Boolean).join(' ').trim();
+    if (nombre) return nombre;
+    return String(ev.tipo_actor || '').toUpperCase() === 'USUARIO' ? 'Usuario de la organización' : 'Sistema VALIA';
+  }
+
+  /** Convierte un evento de la API en un objeto listo para pintar. null = no se muestra. */
+  function normalizar(ev) {
+    if (!ev || typeof ev !== 'object') return null;
+    const tipo = String(ev.tipo_evento || '').toUpperCase();
+    if (!tipo || OCULTOS.has(tipo)) return null;
+    const fecha = new Date(ev.fecha_evento);
+    if (Number.isNaN(fecha.getTime())) return null;
+    const meta = leerMetadata(ev.metadata);
+    const def = CATALOGO[tipo];
+    return {
+      id: String(ev.id ?? ''),
+      tipo,
+      titulo: def ? def.titulo : 'Actividad registrada',
+      detalle: def ? def.detalle(meta) : 'Se registró una acción sobre la planilla.',
+      tono: def ? def.tono : 'info',
+      actor: actorDe(ev),
+      esSistema: !(ev.usuario_nombres || ev.usuario_apellidos) && String(ev.tipo_actor || '').toUpperCase() !== 'USUARIO',
+      fecha: fecha.toISOString(),
+      clave: tipo === 'CAMPO_CORREGIDO' ? `${tipo}|${meta.fila}|${meta.campo}` : tipo
+    };
+  }
+
+  /**
+   * Normaliza, quita duplicados cercanos y ordena del más reciente al más antiguo.
+   * Si hay duplicado, se conserva el que tiene un usuario identificado.
+   */
+  function preparar(eventos) {
+    const lista = (Array.isArray(eventos) ? eventos : [])
+      .map(normalizar).filter(Boolean)
+      .sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
+
+    const salida = [];
+    for (const ev of lista) {
+      // No basta con mirar el anterior: entre dos duplicados puede colarse otro
+      // evento del mismo instante (p. ej. INTEGRIDAD_VERIFICADA entre dos PLANILLA_CARGADA).
+      const i = salida.findIndex(prev => prev.clave === ev.clave &&
+        Math.abs(new Date(prev.fecha) - new Date(ev.fecha)) <= VENTANA_DUPLICADO_MS);
+      if (i !== -1) {
+        if (salida[i].esSistema && !ev.esSistema) salida[i] = ev;
+        continue;
+      }
+      salida.push(ev);
+    }
+    return salida;
+  }
+
+  function fechaLegible(iso) {
+    const d = new Date(iso);
+    return d.toLocaleString('es-PA', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function haceCuanto(iso, ahora) {
+    const seg = Math.round(((ahora ?? Date.now()) - new Date(iso).getTime()) / 1000);
+    if (seg < 60) return 'hace un momento';
+    const min = Math.round(seg / 60);
+    if (min < 60) return `hace ${min} min`;
+    const h = Math.round(min / 60);
+    if (h < 24) return `hace ${h} h`;
+    const d = Math.round(h / 24);
+    if (d < 30) return `hace ${d} ${d === 1 ? 'día' : 'días'}`;
+    return fechaLegible(iso);
+  }
+
+  /** Conteo por categoría para el resumen ("3 correcciones · 1 descarga"). */
+  function resumenConteos(lista) {
+    const c = { correcciones: 0, descargas: 0, alertas: 0 };
+    for (const ev of lista) {
+      if (ev.tipo === 'CAMPO_CORREGIDO') c.correcciones++;
+      else if (ev.tipo === 'ARCHIVO_DESCARGADO') c.descargas++;
+      else if (ev.tono === 'alerta') c.alertas++;
+    }
+    const partes = [];
+    if (c.correcciones) partes.push(`${c.correcciones} ${c.correcciones === 1 ? 'corrección' : 'correcciones'}`);
+    if (c.descargas) partes.push(`${c.descargas} ${c.descargas === 1 ? 'descarga' : 'descargas'}`);
+    if (c.alertas) partes.push(`${c.alertas} ${c.alertas === 1 ? 'alerta' : 'alertas'}`);
+    return partes.join(' · ');
+  }
+
+  function icono(tono) {
+    const p = {
+      carga: '<path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 20h16"/>',
+      edicion: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+      ok: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+      descarga: '<path d="M12 4v12"/><path d="M7 11l5 5 5-5"/><path d="M4 20h16"/>',
+      alerta: '<path d="M12 8v5"/><path d="M12 16.5h.01"/><path d="M10.3 3.9L2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
+      info: '<circle cx="12" cy="12" r="8"/><path d="M12 11v5"/><path d="M12 8h.01"/>'
+    }[tono] || '';
+    return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${p}</svg>`;
+  }
+
+  function htmlItem(ev, ahora) {
+    return `
+      <li class="traza-item tono-${escapar(ev.tono)}">
+        <span class="traza-punto" aria-hidden="true">${icono(ev.tono)}</span>
+        <div class="traza-texto">
+          <div class="traza-linea1">
+            <strong>${escapar(ev.titulo)}</strong>
+            <time datetime="${escapar(ev.fecha)}" title="${escapar(fechaLegible(ev.fecha))}">${escapar(haceCuanto(ev.fecha, ahora))}</time>
+          </div>
+          <p>${escapar(ev.detalle)}</p>
+          <span class="traza-actor">${ev.esSistema ? 'Automático · ' : 'Por '}${escapar(ev.actor)}</span>
+        </div>
+      </li>`;
+  }
+
+  /**
+   * HTML de la tarjeta completa.
+   * @param {Array}   eventos   Respuesta cruda de la API (data.eventos).
+   * @param {object}  opciones  { expandido: boolean, ahora?: number }
+   */
+  function htmlPanel(eventos, opciones) {
+    const op = opciones || {};
+    const lista = preparar(eventos);
+    if (lista.length === 0) {
+      return `
+        <div class="traza-cabecera">
+          <div><h2>Actividad de la planilla</h2>
+          <p class="traza-sub">Aún no hay acciones registradas para esta planilla.</p></div>
+        </div>`;
+    }
+    const ultimo = lista[0];
+    const conteos = resumenConteos(lista);
+    const visibles = op.expandido ? lista : lista.slice(0, VISIBLES_POR_DEFECTO);
+    const restantes = lista.length - visibles.length;
+
+    return `
+      <div class="traza-cabecera">
+        <div>
+          <h2>Actividad de la planilla</h2>
+          <p class="traza-sub">Última acción: <strong>${escapar(ultimo.titulo)}</strong> · ${escapar(haceCuanto(ultimo.fecha, op.ahora))} · ${escapar(ultimo.actor)}</p>
+        </div>
+        <span class="traza-total">${lista.length} ${lista.length === 1 ? 'evento' : 'eventos'}${conteos ? ` · ${escapar(conteos)}` : ''}</span>
+      </div>
+      <ol class="traza-lista">${visibles.map(ev => htmlItem(ev, op.ahora)).join('')}</ol>
+      ${restantes > 0 || op.expandido && lista.length > VISIBLES_POR_DEFECTO
+        ? `<button type="button" class="traza-toggle" data-traza-toggle aria-expanded="${op.expandido ? 'true' : 'false'}">${op.expandido ? 'Ver menos' : `Ver toda la actividad (${restantes} más)`}</button>`
+        : ''}`;
+  }
+
+  const api = { preparar, normalizar, htmlPanel, resumenConteos, haceCuanto, CATALOGO, ETIQUETAS_CAMPO, VISIBLES_POR_DEFECTO };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  global.ValiaTrazabilidad = api;
+})(typeof window !== 'undefined' ? window : globalThis);

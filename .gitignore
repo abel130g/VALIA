@@ -8,3 +8,9 @@ postman/
 # Variantes de .env sin punto (una ya se filtró a GitLab)
 env
 !.env.example
+
+storage/originales/*
+!storage/originales/.gitkeep
+
+# Pruebas de seguridad: archivos de ataque generados localmente
+pruebas-seguridad/objetos-ataque/

@@ -1,6 +1,10 @@
 import { pool } from "../db/pool";
 import type { PlanillaGuardada, EstadoPlanilla } from "../service/almacen";
 import type { EmpleadoValidado } from "../service/normalizador";
+import {
+  armarIntegridad,
+  verificarIntegridadPlanilla,
+} from "../service/integridadService";
 
 type MetadataPlanilla = {
   nombreEmpresa?: string;
@@ -57,8 +61,11 @@ function metadataDe(planilla: PlanillaGuardada): MetadataPlanilla {
 export async function listarPlanillasApp(organizacionId: string) {
   const r = await pool.query(
     `SELECT p.id, p.nombre_archivo_original, p.formato, p.fecha_carga,
-            p.periodo_mes, p.periodo_anio, e.codigo AS estado,
+            p.periodo_mes, p.periodo_anio,
+            p.estado_integridad, p.fecha_verificacion,
+            e.codigo AS estado,
             o.razon_social, dpr.datos_adicionales,
+            u.nombres AS subido_por_nombres, u.apellidos AS subido_por_apellidos,
             (SELECT COUNT(*)::int
                FROM valia.registros_planilla rp
               WHERE rp.planilla_id = p.id) AS total_registros
@@ -66,26 +73,42 @@ export async function listarPlanillasApp(organizacionId: string) {
        JOIN valia.estados_planilla e ON e.id = p.estado_id
        JOIN valia.organizaciones o ON o.id = p.organizacion_id
        LEFT JOIN valia.datos_patronales_reportados dpr ON dpr.planilla_id = p.id
+       JOIN valia.usuario_organizacion uo ON uo.id = p.cargada_por_usuario_organizacion_id
+       JOIN valia.usuarios u ON u.id = uo.usuario_id
       WHERE p.organizacion_id = $1
       ORDER BY p.fecha_carga DESC`,
     [organizacionId]
   );
 
-  return r.rows.map((row) => {
-    const meta = objeto(row.datos_adicionales) as MetadataPlanilla;
-    const errores = Array.isArray(meta.errores) ? meta.errores : [];
-    return {
-      id: row.id,
-      nombreEmpresa: meta.nombreEmpresa || row.razon_social || "Organización",
-      periodo: meta.periodo || periodoDesdeColumnas(row.periodo_mes, row.periodo_anio),
-      nombreArchivo: row.nombre_archivo_original,
-      fechaCarga: new Date(row.fecha_carga).toISOString(),
-      estado: estadoAplicacion(row.estado),
-      totalEmpleados: Number(row.total_registros ?? 0),
-      totalErrores: errores.length,
-      totalAnomalias: Number(meta.totalAnomalias ?? 0),
-    };
-  });
+  return Promise.all(
+    r.rows.map(async (row) => {
+      const meta = objeto(row.datos_adicionales) as MetadataPlanilla;
+      const errores = Array.isArray(meta.errores) ? meta.errores : [];
+
+      let integridad;
+      try {
+        integridad = (await verificarIntegridadPlanilla(row.id, organizacionId)) ?? undefined;
+      } catch (e) {
+        integridad = armarIntegridad(row.estado_integridad, row.fecha_verificacion);
+      }
+
+      const nombreCompleto = `${row.subido_por_nombres || ''} ${row.subido_por_apellidos || ''}`.trim();
+
+      return {
+        id: row.id,
+        nombreEmpresa: meta.nombreEmpresa || row.razon_social || "Organización",
+        periodo: meta.periodo || periodoDesdeColumnas(row.periodo_mes, row.periodo_anio),
+        nombreArchivo: row.nombre_archivo_original,
+        fechaCarga: new Date(row.fecha_carga).toISOString(),
+        estado: estadoAplicacion(row.estado),
+        totalEmpleados: Number(row.total_registros ?? 0),
+        totalErrores: errores.length,
+        totalAnomalias: Number(meta.totalAnomalias ?? 0),
+        integridad,
+        subidoPor: nombreCompleto || "Usuario del sistema",
+      };
+    })
+  );
 }
 
 export async function obtenerPlanillaApp(
@@ -151,6 +174,13 @@ export async function obtenerPlanillaApp(
 
   const filas = regs.rows.map((r, i) => Number(r.numero_fila ?? i + 1));
   const errores = Array.isArray(meta.errores) ? meta.errores : [];
+  
+  let integridad: PlanillaGuardada["integridad"];
+  try {
+    integridad = (await verificarIntegridadPlanilla(id, organizacionId)) ?? undefined;
+  } catch (e) {
+    console.error("[VALIA] No se pudo verificar la integridad:", e);
+  }
 
   return {
     id: row.id,
@@ -173,6 +203,7 @@ export async function obtenerPlanillaApp(
     verificacionCSS: Array.isArray(meta.verificacionCSS) ? meta.verificacionCSS : [],
     totalAnomalias: Number(meta.totalAnomalias ?? 0),
     camposInferidos: Array.isArray(meta.camposInferidos) ? meta.camposInferidos : [],
+    integridad,
   };
 }
 
