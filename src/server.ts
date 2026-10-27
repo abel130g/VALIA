@@ -325,19 +325,41 @@ app.patch("/api/planillas/:id/empleados/:indice", express.json(), bloquearSiAlte
       return res.status(400).json({ exitoso: false, mensaje: "Campo o valor no permitido." });
     }
 
+    // Validar antes de enviar a PostgreSQL o registrar una corrección.
+    // El límite coincide con nombre_completo VARCHAR(255), incluidos ambos nombres.
+    if (typeof valor === "string" && (valor.length > 255 || /[\u0000-\u001f\u007f]/.test(valor))) {
+      return res.status(400).json({ exitoso: false, mensaje: "El valor contiene caracteres o longitud no permitidos." });
+    }
+
     if (camposNumericos.includes(campo)) valorFinal = numero(valor);
     else if (campo === "tipoDocumento") valorFinal = canonizarTipoDocumento(valor);
-    else valorFinal = String(valor ?? "").trim();
+    else valorFinal = String(valor ?? "").trim().normalize("NFC");
 
-    (planilla.empleados[indice] as any)[campo] = valorFinal;
+    // También aplica al pasaporte, cuyo validador de negocio solo exige contenido.
+    if (campo === "numeroDocumento" && !/^[\p{L}\p{N} ./'-]+$/u.test(String(valorFinal))) {
+      return res.status(400).json({ exitoso: false, mensaje: "El documento contiene caracteres no permitidos." });
+    }
+    const candidato = { ...planilla.empleados[indice], [campo]: valorFinal };
+    if (`${candidato.nombre} ${candidato.apellido}`.trim().length > 255) {
+      return res.status(400).json({ exitoso: false, mensaje: "El nombre completo supera la longitud permitida." });
+    }
 
     const normalizados = planilla.empleados.map((emp, i) => ({ 
       id: `empleado-${i}`, 
       fila: planilla.filas[i] ?? i + 1, 
-      empleado: emp 
+      empleado: i === indice ? candidato : emp
     }));
     const validados = validarEmpleados(normalizados);
     const errores = validados.flatMap((v) => v.errores);
+    const erroresDelCampo = validados[indice].errores.filter((e) => e.campo === campo);
+    if (erroresDelCampo.length > 0) {
+      return res.status(400).json({
+        exitoso: false,
+        mensaje: "El valor no es válido para el campo indicado.",
+        errores: erroresDelCampo.map(({ campo, mensaje }) => ({ campo, mensaje })),
+      });
+    }
+    planilla.empleados[indice] = candidato;
 
     const resumenCSS = recalcularCSS(planilla);
     const totalProblemas = errores.length + resumenCSS.totalAnomalias;

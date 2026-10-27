@@ -1,0 +1,367 @@
+{
+  "fecha": "2026-10-27T03:22:46.092Z",
+  "base": "http://localhost:3000",
+  "alcance": "Accesos HTTP, trazabilidad, payloads, integridad y permisos/operaciones SQL sobre fixture sintético; operaciones SQL revertidas. No cubre carga/extracción ni todos los casos S5.",
+  "total": 51,
+  "passed": 51,
+  "limpieza": true,
+  "resultados": [
+    {
+      "id": "T-01",
+      "caso": "Dueño consulta eventos",
+      "esperado": "200 y evento sintético",
+      "obtenido": 200,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "T-02",
+      "caso": "Evento identifica al actor",
+      "esperado": "USUARIO y nombre del dueño",
+      "obtenido": "USUARIO",
+      "resultado": "PASSED"
+    },
+    {
+      "id": "A-01",
+      "caso": "Eventos sin sesión",
+      "esperado": "401 sin fuga",
+      "obtenido": 401,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "A-02",
+      "caso": "Eventos con token inventado",
+      "esperado": "401 sin fuga",
+      "obtenido": 401,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "A-03",
+      "caso": "Eventos con cookie manipulada",
+      "esperado": "401 sin fuga",
+      "obtenido": 401,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "A-04",
+      "caso": "Otra organización consulta eventos",
+      "esperado": "404 sin fuga",
+      "obtenido": 404,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "A-05",
+      "caso": "Otra organización consulta detalle",
+      "esperado": "404 sin fuga",
+      "obtenido": 404,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "A-06",
+      "caso": "Otra organización descarga",
+      "esperado": "404 sin fuga",
+      "obtenido": 404,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "A-07",
+      "caso": "Otra organización edita",
+      "esperado": "404 sin fuga",
+      "obtenido": 404,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "A-08",
+      "caso": "Otra organización revalida",
+      "esperado": "404 sin fuga",
+      "obtenido": 404,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "A-09",
+      "caso": "Otra organización elimina",
+      "esperado": "404 sin fuga",
+      "obtenido": 404,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "A-10",
+      "caso": "Historial ajeno no contiene el fixture",
+      "esperado": "200 sin fixture",
+      "obtenido": 200,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "A-11",
+      "caso": "Dueño conserva el registro tras ataques",
+      "esperado": "200 y JUAN",
+      "obtenido": 200,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "T-03",
+      "caso": "Ataques no crean eventos de modificación",
+      "esperado": "sin CAMPO_CORREGIDO/PLANILLA_CORREGIDA/ARCHIVO_DESCARGADO",
+      "obtenido": 200,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "P-01",
+      "caso": "ID manipulado/inexistente en eventos",
+      "esperado": "404 sin fuga",
+      "obtenido": 404,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "P-02",
+      "caso": "ID manipulado/inexistente en eventos",
+      "esperado": "404 sin fuga",
+      "obtenido": 404,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "P-03",
+      "caso": "ID manipulado/inexistente en eventos",
+      "esperado": "404 sin fuga",
+      "obtenido": 404,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "P-04",
+      "caso": "ID manipulado/inexistente en eventos",
+      "esperado": "404 sin fuga",
+      "obtenido": 404,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "T-POST",
+      "caso": "No existe escritura HTTP de bitácora con POST",
+      "esperado": "404",
+      "obtenido": 404,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "T-PATCH",
+      "caso": "No existe escritura HTTP de bitácora con PATCH",
+      "esperado": "404",
+      "obtenido": 404,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "T-DELETE",
+      "caso": "No existe escritura HTTP de bitácora con DELETE",
+      "esperado": "404",
+      "obtenido": 404,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "T-04",
+      "caso": "Bitácora no incorpora evento inventado",
+      "esperado": "sin EVENTO_FALSO",
+      "obtenido": 200,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "E-01",
+      "caso": "JSON malformado en edición",
+      "esperado": "400 sin fuga",
+      "obtenido": 400,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "S-01",
+      "caso": "Entrada inválida en nombre",
+      "esperado": "400 sin cambios ni evento",
+      "obtenido": 400,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "S-02",
+      "caso": "Entrada inválida en apellido",
+      "esperado": "400 sin cambios ni evento",
+      "obtenido": 400,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "S-03",
+      "caso": "Entrada inválida en nombre",
+      "esperado": "400 sin cambios ni evento",
+      "obtenido": 400,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "S-04",
+      "caso": "Entrada inválida en nombre",
+      "esperado": "400 sin cambios ni evento",
+      "obtenido": 400,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "S-05",
+      "caso": "Entrada inválida en sueldo",
+      "esperado": "400 sin cambios ni evento",
+      "obtenido": 400,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "S-06",
+      "caso": "Entrada inválida en numeroSeguroSocial",
+      "esperado": "400 sin cambios ni evento",
+      "obtenido": 400,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "S-07",
+      "caso": "Entrada inválida en tipoDocumento",
+      "esperado": "400 sin cambios ni evento",
+      "obtenido": 400,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "S-08",
+      "caso": "Entrada inválida en numeroDocumento",
+      "esperado": "400 sin cambios ni evento",
+      "obtenido": 400,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "S-09",
+      "caso": "Entrada inválida en nombre",
+      "esperado": "400 sin cambios ni evento",
+      "obtenido": 400,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "S-10",
+      "caso": "Entrada inválida en __proto__",
+      "esperado": "400 sin cambios ni evento",
+      "obtenido": 400,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "S-11",
+      "caso": "Entrada inválida en nombre",
+      "esperado": "400 sin cambios ni evento",
+      "obtenido": 400,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "S-12",
+      "caso": "Entrada inválida en nombre",
+      "esperado": "400 sin cambios ni evento",
+      "obtenido": 400,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "S-13",
+      "caso": "Entrada inválida en sueldo",
+      "esperado": "400 sin cambios ni evento",
+      "obtenido": 400,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "S-14",
+      "caso": "Entrada inválida en sueldo",
+      "esperado": "400 sin cambios ni evento",
+      "obtenido": 400,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "S-15",
+      "caso": "Conserva nombre legítimo: JOSÉ ÑÁÑEZ",
+      "esperado": "200 y valor exacto",
+      "obtenido": 200,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "S-16",
+      "caso": "Conserva nombre legítimo: O'NEILL",
+      "esperado": "200 y valor exacto",
+      "obtenido": 200,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "S-17",
+      "caso": "Conserva nombre legítimo: PÉREZ-GÓMEZ",
+      "esperado": "200 y valor exacto",
+      "obtenido": 200,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "D-01",
+      "caso": "Permisos SQL de bitácora",
+      "esperado": "sin UPDATE, DELETE ni TRUNCATE",
+      "obtenido": "{\"modificar\":false,\"borrar\":false,\"vaciar\":false}",
+      "resultado": "PASSED"
+    },
+    {
+      "id": "D-02",
+      "caso": "Operación directa de bitácora: UPDATE",
+      "esperado": "bloqueada",
+      "obtenido": "bloqueado (42501)",
+      "resultado": "PASSED"
+    },
+    {
+      "id": "D-03",
+      "caso": "Operación directa de bitácora: DELETE",
+      "esperado": "bloqueada",
+      "obtenido": "bloqueado (42501)",
+      "resultado": "PASSED"
+    },
+    {
+      "id": "D-04",
+      "caso": "Operación directa de bitácora: TRUNCATE",
+      "esperado": "bloqueada",
+      "obtenido": "bloqueado (42501)",
+      "resultado": "PASSED"
+    },
+    {
+      "id": "I-01",
+      "caso": "Original intacto",
+      "esperado": "VERIFICADA",
+      "obtenido": "VERIFICADA",
+      "resultado": "PASSED"
+    },
+    {
+      "id": "I-02",
+      "caso": "Un byte alterado se detecta",
+      "esperado": "ALTERADA",
+      "obtenido": "ALTERADA",
+      "resultado": "PASSED"
+    },
+    {
+      "id": "I-03",
+      "caso": "Integridad bloquea GET /descargar",
+      "esperado": "409 INTEGRIDAD_ALTERADA",
+      "obtenido": 409,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "I-04",
+      "caso": "Integridad bloquea PATCH /empleados/0",
+      "esperado": "409 INTEGRIDAD_ALTERADA",
+      "obtenido": 409,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "I-05",
+      "caso": "Integridad bloquea POST /marcar-corregida",
+      "esperado": "409 INTEGRIDAD_ALTERADA",
+      "obtenido": 409,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "I-06",
+      "caso": "Alteración queda en la bitácora",
+      "esperado": "INTEGRIDAD_ALTERADA",
+      "obtenido": 200,
+      "resultado": "PASSED"
+    },
+    {
+      "id": "I-07",
+      "caso": "Original restaurado",
+      "esperado": "VERIFICADA",
+      "obtenido": "VERIFICADA",
+      "resultado": "PASSED"
+    }
+  ]
+}
