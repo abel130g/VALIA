@@ -1,68 +1,133 @@
-import test from 'node:test';
-import assert from 'node:assert';
-import { guardarEvento, listarEventos } from '../repositories/eventoRepository';
-import { pool } from '../db/pool';
-import { randomUUID } from 'crypto';
+import test from "node:test";
+import assert from "node:assert/strict";
 
-test('Sprint 6 QA - Debe registrar un evento de carga correctamente', async (t) => {
-  const userId = randomUUID();
-  const orgId = randomUUID();
-  const userOrgId = randomUUID();
-  const planillaId = randomUUID();
-  
-  // 👇 FORZAMOS UN CORREO ÚNICO (Usando Date.now())
-  const uniqueEmail = `test-qa-${Date.now()}@valia.com`;
+import {
+  validarEmpleado,
+  contarResultados,
+  type EmpleadoSIPE,
+  type EmpleadoValidado
+} from "../service/normalizador";
 
-  // 1. Crear un usuario temporal
-  await pool.query(
-    `INSERT INTO valia.usuarios (id, nombres, apellidos, email, password_hash, estado) 
-     VALUES ($1, 'Test', 'QA', $2, 'dummy', 'ACTIVO')`,
-    [userId, uniqueEmail]
+function crearEmpleadoValido(): EmpleadoSIPE {
+  return {
+    tipoDocumento: "Cédula",
+    numeroDocumento: "8-123-4567",
+    numeroSeguroSocial: "811234567",
+
+    nombre: "JUAN",
+    apellido: "PEREZ",
+
+    sueldo: 1500,
+    horasExtras: 0,
+    impuestoSobreRenta: 0,
+    decimoTercerMes: 0,
+    vacaciones: 0,
+    comisiones: 0,
+    bonificaciones: 0,
+    combustible: 0,
+    dieta: 0,
+    salarioEnEspecie: 0,
+    viaticos: 0,
+
+    gastoRepresentacion: 0,
+    impuestoSobreRentaGastoRepresentacion: 0,
+    decimoTercerMesGastoRepresentacion: 0,
+
+    primasProduccion: 0,
+    dividendo: 0,
+    participacionBeneficioIngresos: 0,
+    gratificacionAguinaldo: 0,
+    preaviso: 0,
+    indemnizacion: 0
+  };
+}
+
+test("empleado válido no genera errores", () => {
+  const empleado = crearEmpleadoValido();
+
+  const errores = validarEmpleado(
+    empleado,
+    2
   );
 
-  // 2. Crear una organización temporal
-  await pool.query(
-    `INSERT INTO valia.organizaciones (id, tipo, razon_social, estado) 
-     VALUES ($1, 'EMPRESA', 'ORG TEST QA', 'ACTIVA')`,
-    [orgId]
+  assert.equal(errores.length, 0);
+});
+
+test("detecta tipo de documento faltante", () => {
+  const empleado = crearEmpleadoValido();
+
+  empleado.tipoDocumento = "";
+
+  const errores = validarEmpleado(
+    empleado,
+    2
   );
 
-  // 3. Vincular el usuario con la organización
-  await pool.query(
-    `INSERT INTO valia.usuario_organizacion (id, usuario_id, organizacion_id, estado) 
-     VALUES ($1, $2, $3, 'ACTIVA')`,
-    [userOrgId, userId, orgId]
+  assert.ok(
+    errores.some(
+      (error) =>
+        error.campo === "tipoDocumento"
+    )
+  );
+});
+
+test("detecta formato incorrecto de cédula", () => {
+  const empleado = crearEmpleadoValido();
+
+  empleado.numeroDocumento = "CEDULA-MALA";
+
+  const errores = validarEmpleado(
+    empleado,
+    2
   );
 
-  // 4. Crear la planilla dummy
-  await pool.query(
-    `INSERT INTO valia.planillas 
-      (id, organizacion_id, cargada_por_usuario_organizacion_id, estado_id, nombre_archivo_original, formato) 
-     VALUES ($1, $2, $3, 1, 'test.csv', 'csv')`, 
-    [planillaId, orgId, userOrgId]
+  assert.ok(
+    errores.some(
+      (error) =>
+        error.campo === "numeroDocumento"
+    )
   );
+});
 
-  // 5. Insertar el evento
-  await guardarEvento({
-    planillaId: planillaId,
-    organizacionId: orgId,
-    tipoEvento: "PRUEBA_QA_CARGA",
-    descripcion: "Evento generado por prueba automatizada",
-    metadata: { test: true }
+test("contarResultados cuenta válidos y errores", () => {
+  const base = crearEmpleadoValido();
+
+  const empleados: EmpleadoValidado[] = [
+    {
+      id: "1",
+      fila: 2,
+      empleado: base,
+      valido: true,
+      errores: []
+    },
+    {
+      id: "2",
+      fila: 3,
+      empleado: base,
+      valido: true,
+      errores: []
+    },
+    {
+      id: "3",
+      fila: 4,
+      empleado: base,
+      valido: false,
+      errores: [
+        {
+          fila: 4,
+          campo: "tipoDocumento",
+          mensaje: "Error de prueba"
+        }
+      ]
+    }
+  ];
+
+  const resultado =
+    contarResultados(empleados);
+
+  assert.deepEqual(resultado, {
+    total: 3,
+    validos: 2,
+    conErrores: 1
   });
-
-  // 6. Verificar que el evento se guardó
-  const eventos = await listarEventos(planillaId, orgId);
-  const eventoPrueba = eventos.find(e => e.tipo_evento === "PRUEBA_QA_CARGA");
-
-  assert.ok(eventoPrueba, "El evento debería existir en la base de datos");
-  assert.strictEqual(eventoPrueba.tipo_actor, "SISTEMA", "El actor debería ser SISTEMA");
-
-  // 7. Limpieza en orden para evitar errores
-  await pool.query(`DELETE FROM valia.planillas WHERE id = $1`, [planillaId]);
-  await pool.query(`DELETE FROM valia.usuario_organizacion WHERE id = $1`, [userOrgId]);
-  await pool.query(`DELETE FROM valia.organizaciones WHERE id = $1`, [orgId]);
-  await pool.query(`DELETE FROM valia.usuarios WHERE id = $1`, [userId]);
-
-  t.diagnostic(`✅ Evento verificado y base de datos limpia.`);
 });
