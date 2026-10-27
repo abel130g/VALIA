@@ -72,7 +72,9 @@ export async function guardarPlanillaProcesada(p: ParametrosGuardado) {
         periodoAnio: anio,
       },
       p.empleados.map(aRegistro),
-      resumen.conErrores > 0 ? "PENDIENTE" : "COMPLETADA",
+      // Sprint 6: las anomalías de cálculo CSS también dejan la planilla PENDIENTE
+      // (igual que en server.ts). Antes quedaba COMPLETADA = solo lectura y sin descarga.
+      resumen.conErrores > 0 || (p.snapshot.totalAnomalias ?? 0) > 0 ? "PENDIENTE" : "COMPLETADA",
       {
         razonSocialReportada: p.snapshot.nombreEmpresa,
         periodoReportado: p.snapshot.periodo,

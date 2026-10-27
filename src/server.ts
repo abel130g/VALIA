@@ -368,10 +368,10 @@ app.patch("/api/planillas/:id/empleados/:indice", express.json(), bloquearSiAlte
       totalErrores: errores.length, 
       totalAnomalias: resumenCSS.totalAnomalias 
     });
-  } catch (error: any) {
+  } catch (error) {
+    // Sprint 6 (mensajes seguros): el detalle queda solo en el log del servidor.
     console.error("Error actualizando empleado:", error);
-    // 👇 MENSAJE DE ERROR DETALLADO TEMPORAL 👇
-    res.status(500).json({ exitoso: false, mensaje: "Error: " + error.message });
+    res.status(500).json({ exitoso: false, mensaje: "No se pudo actualizar el registro." });
   }
 });
 
