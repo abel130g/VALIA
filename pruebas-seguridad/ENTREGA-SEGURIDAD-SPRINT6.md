@@ -40,3 +40,10 @@ Antes del Review, añadir el estado real del MR/pipeline y confirmar los resulta
 Terminé mi implementación de Seguridad del Sprint 6 sobre main. La validación local dio build OK, 59/59 de regresión y 51/51 de seguridad. Corregí el rechazo temprano de entradas, errores 500 y los permisos directos de la bitácora con la migración 008. Actualicé las dependencias señaladas y npm audit quedó en 0. Ya están las capturas reales de Burp: dueño 200, acceso cruzado 404 y payload rechazado 400. El informe explica la cobertura y los riesgos residuales: la cascada sigue eliminando eventos al borrar planillas y falta confirmar la rotación de Gemini. El cambio de CI separa migración administrativa de runtime restringido; revisar el MR/pipeline antes del merge y repetir sobre main al integrar.
 
 Añadir al enviar el enlace real del MR y su estado de pipeline. Este archivo es un borrador para que Wanytchy lo envíe; el agente no mandó mensajes al grupo.
+
+## Enlaces verificados de entrega
+
+- MR !11: https://gitlab.com/valia-team/VALIA/-/merge_requests/11 (hacia main; pendiente de revisión/merge).
+- Pipeline del código cc13857: https://gitlab.com/valia-team/VALIA/-/pipelines/2994273149 (success: build, 59/59 de regresión y 51/51 de seguridad).
+
+Mensaje listo para enviar: «Equipo, mi parte de Seguridad está en el MR !11: https://gitlab.com/valia-team/VALIA/-/merge_requests/11. Pipeline en verde con 59/59 de regresión y 51/51 de seguridad. Incluye rechazo temprano, corrección de errores, migración 008 y ejecución con runtime restringido en CI. Ya tengo informe, guion y capturas reales de Burp. Queda su revisión/merge y acordar retención de eventos por cascada; la rotación de Gemini sigue pendiente de confirmar.»

@@ -44,9 +44,9 @@ Evolución observada: 23/23 inicial; 28/41 al ampliar la matriz; 40/41 tras corr
 
 Capturas originales de Burp Community v2026.8 en la PC local, asistidas con control de aplicaciones y sin modificar imágenes:
 
-- S6-07-burp-dueno-200.png: Carlos recibe 200 al consultar eventos del fixture de su organización.
-- S6-08-burp-idor-404.png: Ana recibe 404 al consultar el mismo UUID desde otra organización.
-- S6-09-burp-payload-400.png: el dueño envía un script en nombre por PATCH y recibe 400 con mensaje de validación.
+- S6-07-burp-dueno-200.jpg: Carlos recibe 200 al consultar eventos del fixture de su organización.
+- S6-08-burp-idor-404.jpg: Ana recibe 404 al consultar el mismo UUID desde otra organización.
+- S6-09-burp-payload-400.jpg: el dueño envía un script en nombre por PATCH y recibe 400 con mensaje de validación.
 
 Se capturaron solicitudes con un listener en loopback 8081 y se reenviaron desde Repeater a localhost:3000. El puerto 8080 estaba ocupado por Tomcat. No se cambió el proxy de Windows/navegador. Se retiró el fixture y se revocaron las dos sesiones después de las capturas: las cookies visibles ya no son utilizables. Los archivos privados con cookies fueron retirados. La utilidad evidencia-burp-sprint6.mjs permite preparar/limpiar otro fixture sin Gemini.
 
@@ -62,7 +62,7 @@ No volver a ejecutar 007 después de 008 en una base existente: su GRANT ALL res
 
 La propuesta conserva PostgreSQL 18 de Diego, agrega 008 y ejecuta los 51 casos con rol restringido. El servicio inicia como valia_ci_admin y aplica migraciones; valia_app se crea sin superusuario ni creación de roles/bases y ejecuta servidor/pruebas. Los datos de dos organizaciones son fixtures del servicio efímero; no requiere Gemini.
 
-Se usa npm ci, espera de inicio acotada, cierre del servidor al salir y artefactos de resultados/log. Configuración preparada no equivale a pipeline aprobado: el estado remoto se registra al validarlo en el MR. La base local usa PostgreSQL 16.
+Se usa npm ci, espera de inicio acotada, cierre del servidor al salir y artefactos de resultados/log. Validación remota del código cc13857: [pipeline 2994273149](https://gitlab.com/valia-team/VALIA/-/pipelines/2994273149) finalizado en success. Build y test_project aprobaron; el log confirma 59/59 de regresión, db:test correcto y 51/51 de seguridad con limpieza OK. [MR !11](https://gitlab.com/valia-team/VALIA/-/merge_requests/11) abierto hacia main, sin merge automático. La base local usa PostgreSQL 16.
 
 ## Dependencias y fuentes
 
