@@ -1,0 +1,64 @@
+# VALIA - Seguridad Sprint 6 (informe en curso)
+
+Responsable: Wanytchy Joseph. Rama: `seguridad/sprint6-pruebas`.
+
+## Alcance y resultados observados
+
+- Regresión inicial recibida: 55/56. Se había sustituido el archivo de pruebas del normalizador por una copia de trazabilidad; ambas generaban el mismo correo mediante `Date.now()`.
+- Se recuperaron cuatro pruebas del normalizador (con NSS acorde a la regla actual), se retiró la copia y se usó UUID para el correo de trazabilidad. La limpieza de fixtures corre en `finally` y el pool se cierra al terminar.
+- Build y regresión después de la corrección de entradas: build OK, 59/59 aprobadas.
+- Primera matriz HTTP de acceso y trazabilidad: 23/23 aprobadas en puerto 3000.
+- Matriz ampliada antes de corregir entradas: 28/41 aprobadas en puerto 3000.
+- Matriz ampliada después de corregir entradas: 40/41 aprobadas en servidor temporal puerto 3001. Repetida en puerto 3000: 40/41; ver resultados guardados.
+- El resultado fallido restante corresponde a permisos SQL de la bitácora; no debe presentarse como suite completamente aprobada.
+
+Los resultados detallados de la última ejecución y su fecha UTC real están en `resultados-sprint6.json` y `resultados-sprint6.md`. Cada ejecución reemplaza esos archivos. Los datos de prueba y sus sesiones se retiran al finalizar. Las capturas tomadas por el integrante son evidencia separada.
+
+## Hallazgos y correcciones
+
+### Rechazo tardío de entradas inválidas en PATCH
+
+El endpoint guardaba nombres con scripts, fórmulas, texto SQL o montos inválidos y los marcaba como errores de validación posteriormente. Esto no demuestra ejecución de SQL o XSS. Se exige ahora rechazo HTTP 400 antes de persistir y antes de registrar CAMPO_CORREGIDO. Se reutiliza el validador de negocio sobre un candidato sin modificar el empleado original y se revisa el campo editado.
+
+### Errores 500 por longitud y carácter nulo
+
+Un nombre de 256 caracteres y otro con NUL provocaron HTTP 500. Se agregaron límites de entrada, rechazo de caracteres de control y límite conjunto de nombre/apellido acorde a la columna `nombre_completo VARCHAR(255)`. Los casos ahora responden 400 sin cambios ni evento de corrección.
+
+Las pruebas positivas conservan exactamente `JOSÉ ÑÁÑEZ`, `O'NEILL` y `PÉREZ-GÓMEZ`. Para el número de documento se permite un conjunto acotado de caracteres también cuando el tipo es pasaporte.
+
+### Permisos SQL de bitácora (ABIERTO)
+
+`valia_app` tiene UPDATE, DELETE y TRUNCATE sobre `valia.eventos_planilla` y es propietario de la tabla local. El caso D-01 falla deliberadamente hasta corregir los permisos. La API no ofrece escritura directa de eventos (POST/PATCH/DELETE devuelven 404), pero esto no protege contra modificación directa con las credenciales de BD.
+
+Coordinar con Miriam/Diego una migración de permisos sin datos, con un propietario administrativo separado del rol runtime. Revisar también el borrado en cascada de eventos al eliminar/reemplazar planillas: quitar permisos directos de DELETE no resuelve por sí solo la conservación histórica. No se importó el SQL completo compartido, que contiene datos y sesiones.
+
+## Límites de esta matriz
+
+Fixtures sintéticos creados directamente en la BD local; no se valida la carga/extracción de CSV/XLSX/PDF ni la creación de eventos de carga por la aplicación. Se cubren acceso HTTP, aislamiento entre organizaciones, sesión ausente/manipulada, parámetros, ausencia de escritura HTTP de eventos, entradas de edición y permisos efectivos SQL.
+
+No confundir las 59 pruebas de regresión con 59 pruebas nuevas de seguridad. No declarar repetidos los 40 casos de Sprint 5 hasta ejecutarlos sobre la versión final; incluyen integridad y archivos de ataque que esta matriz aún no cubre.
+
+## Pendientes
+
+- Migración de permisos y revisión de conservación de eventos con Miriam/Diego. Propuesta concreta sin datos en `propuesta-permisos-bitacora.sql`, todavía NO aplicada. Transfiere propiedad de esquema/bitácora al administrador ejecutor, concede SELECT/INSERT al runtime y comprueba permisos efectivos; no modifica la política de borrado en cascada.
+- Dependencias revisadas: `proxy-addr` ya estaba en 2.0.8 en HEAD e instalación; no se aplicó el stash antiguo, que sigue preservado. Se actualizaron `body-parser` 2.3.0 -> 2.4.0 y `multer` 2.4.0 -> 2.5.0 mediante `npm update body-parser multer`, dentro de los rangos compatibles. `npm audit`: 0 vulnerabilidades después del cambio (antes: 2 altas). Build OK y 59/59 tras la actualización. Esto expresa el alcance de npm audit, no ausencia total de vulnerabilidades.
+- Repetición de integridad y regresión de seguridad S5, roles, flujo final y evidencias Burp reales.
+- Confirmación externa de rotación de Gemini; no verificada por este informe.
+- Coordinación de CI con Diego y validación después de integrar el MR.
+
+## Reproducción
+
+```powershell
+npm run build
+npm test
+# En otra terminal, con el servidor reiniciado ejecutando npm run dev:
+node pruebas-seguridad/pruebas-sprint6.mjs
+```
+
+No hacer push de `.env`, `storage/` ni objetos de ataque. Todavía no hay MR de Sprint 6 de Seguridad ni cierre final.
+
+## Fuentes de dependencias
+
+- body-parser: https://github.com/expressjs/body-parser/security/advisories/GHSA-27r3-jxmh-p828 (afecta <2.4.0 en la rama 2.x; el parser JSON global usa las opciones por defecto).
+- multer: https://github.com/expressjs/multer/security/advisories/GHSA-q7qp-rjg7-q26m (afecta <2.5.0 con filtro asíncrono; VALIA usa filtro síncrono, condición vulnerable no identificada en este código). Se actualizó preventivamente.
+- Evidencia de auditoría instalada: `audit-sprint6.json`.
