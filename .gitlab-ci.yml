@@ -4,6 +4,19 @@ stages:
   - build
   - test
 
+variables:
+  POSTGRES_DB: valia_db
+  POSTGRES_USER: valia_app
+  POSTGRES_PASSWORD: valia_ci_password
+
+  DATABASE_HOST: postgres
+  DATABASE_PORT: "5432"
+  DATABASE_NAME: valia_db
+  DATABASE_USER: valia_app
+  DATABASE_PASSWORD: valia_ci_password
+
+  PGPASSWORD: valia_ci_password
+
 build_project:
   stage: build
   script:
@@ -12,6 +25,21 @@ build_project:
 
 test_project:
   stage: test
+
+  services:
+    - name: postgres:18
+      alias: postgres
+
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq postgresql-client
+    - until pg_isready -h postgres -p 5432 -U valia_app -d valia_db; do sleep 1; done
+    - psql -v ON_ERROR_STOP=1 -h postgres -U valia_app -d valia_db -f database/001_schema.sql
+    - psql -v ON_ERROR_STOP=1 -h postgres -U valia_app -d valia_db -f database/002_catalogos.sql
+    - psql -v ON_ERROR_STOP=1 -h postgres -U valia_app -d valia_db -f database/006_integridad.sql
+    - psql -v ON_ERROR_STOP=1 -h postgres -U valia_app -d valia_db -f database/007_trazabilidad.sql
+
   script:
     - npm install
     - npm test
+    - npm run db:test
