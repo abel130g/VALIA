@@ -2,7 +2,7 @@
 
 Accesos HTTP, trazabilidad, payloads, integridad y permisos/operaciones SQL sobre fixture sintético; operaciones SQL revertidas. No cubre carga/extracción ni todos los casos S5.
 
-Fecha UTC: 2026-10-27T03:21:30.799Z
+Fecha UTC: 2026-10-27T03:22:46.092Z
 Resultado: 51/51 PASSED. Limpieza: OK.
 
 | ID | Caso | Esperado | Obtenido | Resultado |

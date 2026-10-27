@@ -6,21 +6,20 @@ stages:
 
 variables:
   POSTGRES_DB: valia_db
-  POSTGRES_USER: valia_app
-  POSTGRES_PASSWORD: valia_ci_password
+  # Credenciales exclusivamente del servicio efímero de pruebas.
+  POSTGRES_USER: valia_ci_admin
+  POSTGRES_PASSWORD: valia_ci_admin_password
 
   DATABASE_HOST: postgres
   DATABASE_PORT: "5432"
   DATABASE_NAME: valia_db
   DATABASE_USER: valia_app
-  DATABASE_PASSWORD: valia_ci_password
-
-  PGPASSWORD: valia_ci_password
+  DATABASE_PASSWORD: valia_ci_app_password
 
 build_project:
   stage: build
   script:
-    - npm install
+    - npm ci
     - npm run build
 
 test_project:
@@ -33,13 +32,39 @@ test_project:
   before_script:
     - apt-get update -qq
     - apt-get install -y -qq postgresql-client
-    - until pg_isready -h postgres -p 5432 -U valia_app -d valia_db; do sleep 1; done
-    - psql -v ON_ERROR_STOP=1 -h postgres -U valia_app -d valia_db -f database/001_schema.sql
-    - psql -v ON_ERROR_STOP=1 -h postgres -U valia_app -d valia_db -f database/002_catalogos.sql
-    - psql -v ON_ERROR_STOP=1 -h postgres -U valia_app -d valia_db -f database/006_integridad.sql
-    - psql -v ON_ERROR_STOP=1 -h postgres -U valia_app -d valia_db -f database/007_trazabilidad.sql
+    - |
+      for intento in $(seq 1 60); do
+        pg_isready -q -h postgres -p 5432 -U "$POSTGRES_USER" -d valia_db && break
+        sleep 1
+      done
+      pg_isready -q -h postgres -p 5432 -U "$POSTGRES_USER" -d valia_db
+    - |
+      export PGPASSWORD="$POSTGRES_PASSWORD"
+      psql -X -v ON_ERROR_STOP=1 -h postgres -U "$POSTGRES_USER" -d valia_db \
+        -c "CREATE ROLE valia_app LOGIN PASSWORD 'valia_ci_app_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;"
+      for migracion in database/001_schema.sql database/002_catalogos.sql database/003_seed_dev.sql database/006_integridad.sql database/007_trazabilidad.sql database/008_seguridad_bitacora.sql; do
+        psql -X -v ON_ERROR_STOP=1 -h postgres -U "$POSTGRES_USER" -d valia_db -f "$migracion"
+      done
+      PGPASSWORD="$DATABASE_PASSWORD" psql -X -v ON_ERROR_STOP=1 -h postgres -U valia_app -d valia_db \
+        -f pruebas-seguridad/seed-segunda-organizacion.sql
+      unset PGPASSWORD
 
   script:
-    - npm install
+    - npm ci
     - npm test
     - npm run db:test
+    - |
+      mkdir -p work
+      node --import tsx src/server.ts > work/servidor-ci.log 2>&1 &
+      servidor_pid=$!
+      trap 'kill "$servidor_pid" 2>/dev/null || true' EXIT
+      node -e 'async function esperar(){for(let i=0;i<30;i++){try{const r=await fetch("http://localhost:3000/test");if(r.ok)return;}catch{}await new Promise(r=>setTimeout(r,1000));}throw new Error("El servidor no inició en CI");}esperar().catch(e=>{console.error(e.message);process.exit(1);});'
+      node pruebas-seguridad/pruebas-sprint6.mjs
+
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - pruebas-seguridad/resultados-sprint6.json
+      - pruebas-seguridad/resultados-sprint6.md
+      - work/servidor-ci.log

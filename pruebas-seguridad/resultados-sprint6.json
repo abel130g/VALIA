@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-10-27T03:21:30.799Z",
+  "fecha": "2026-10-27T03:22:46.092Z",
   "base": "http://localhost:3000",
   "alcance": "Accesos HTTP, trazabilidad, payloads, integridad y permisos/operaciones SQL sobre fixture sintético; operaciones SQL revertidas. No cubre carga/extracción ni todos los casos S5.",
   "total": 51,

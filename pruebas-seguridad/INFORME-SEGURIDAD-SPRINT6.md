@@ -1,95 +1,97 @@
-# VALIA - Seguridad Sprint 6 (informe en curso)
+# VALIA - Informe de Seguridad Sprint 6
 
 Responsable: Wanytchy Joseph. Rama: `seguridad/sprint6-pruebas`.
 
-## Alcance y resultados observados
+## Estado actual
 
-- Regresión inicial recibida: 55/56. Se había sustituido el archivo de pruebas del normalizador por una copia de trazabilidad; ambas generaban el mismo correo mediante `Date.now()`.
-- Se recuperaron cuatro pruebas del normalizador (con NSS acorde a la regla actual), se retiró la copia y se usó UUID para el correo de trazabilidad. La limpieza de fixtures corre en `finally` y el pool se cierra al terminar.
-- Build y regresión después de la corrección de entradas: build OK, 59/59 aprobadas.
-- Primera matriz HTTP de acceso y trazabilidad: 23/23 aprobadas en puerto 3000.
-- Matriz ampliada antes de corregir entradas: 28/41 aprobadas en puerto 3000.
-- Matriz ampliada después de corregir entradas: 40/41 aprobadas en servidor temporal puerto 3001. Repetida en puerto 3000: 40/41; ver resultados guardados.
-- El resultado fallido restante corresponde a permisos SQL de la bitácora; no debe presentarse como suite completamente aprobada.
+Validación local: **build OK, regresión 59/59, seguridad 51/51 y npm audit con 0 vulnerabilidades reportadas**. Fixtures retirados y sesiones revocadas. Fecha UTC exacta de la última matriz: 2026-10-27T03:22:46.092Z.
 
-Los resultados detallados de la última ejecución y su fecha UTC real están en `resultados-sprint6.json` y `resultados-sprint6.md`. Cada ejecución reemplaza esos archivos. Los datos de prueba y sus sesiones se retiran al finalizar. Las capturas tomadas por el integrante son evidencia separada.
+Las pruebas nuevas del equipo, la regresión y la matriz de seguridad son métricas distintas. No presentar la línea base S5 de 46/46 y 40/40 como pruebas nuevas S6. La matriz de 51 casos repite controles existentes y amplía cobertura; no son 51 ataques nuevos.
 
-## Hallazgos y correcciones
+Se incorporó main en `4599c96`, con backend, frontend y CI del equipo. Se aplicaron 007 y 008 con respaldos privados. No se importó el volcado completo con datos y sesiones. La restauración de las cuatro pruebas del normalizador ya estaba integrada por el equipo y no es una diferencia final de Seguridad contra main.
 
-### Rechazo tardío de entradas inválidas en PATCH
+## Hallazgos y cambios
 
-El endpoint guardaba nombres con scripts, fórmulas, texto SQL o montos inválidos y los marcaba como errores de validación posteriormente. Esto no demuestra ejecución de SQL o XSS. Se exige ahora rechazo HTTP 400 antes de persistir y antes de registrar CAMPO_CORREGIDO. Se reutiliza el validador de negocio sobre un candidato sin modificar el empleado original y se revisa el campo editado.
+| Hallazgo | Antes | Corrección y evidencia |
+|---|---|---|
+| Validación tardía en PATCH | Scripts, fórmulas, texto SQL y montos inválidos se guardaban con errores de validación | Validar un candidato antes de persistir y registrar CAMPO_CORREGIDO; 400 y datos/eventos sin cambios |
+| Errores internos por entrada | Nombre de 256 caracteres y NUL provocaban 500 | Límite de entrada, rechazo de controles y longitud conjunta conforme a nombre_completo VARCHAR(255); ahora 400 |
+| Bitácora con permisos excesivos | Después de 007 el trigger bloqueaba UPDATE, pero DELETE y TRUNCATE directos seguían permitidos | 008 separa propietario del esquema/tabla/función y concede solo SELECT/INSERT al runtime; D-01..04 aprobados |
+| Dependencias con avisos | npm audit: 2 altas | body-parser 2.3.0 a 2.4.0 y multer 2.4.0 a 2.5.0, por npm update compatible; auditoría: 0 |
 
-### Errores 500 por longitud y carácter nulo
+No se demostró ejecución de SQL, XSS ni comandos en las entradas anteriores; se corrigió su aceptación/persistencia tardía. Los casos positivos conservan exactamente JOSÉ ÑÁÑEZ, O'NEILL y PÉREZ-GÓMEZ. Se reutiliza el validador de negocio, sin lista de palabras SQL prohibidas. Se limita también el documento/pasaporte.
 
-Un nombre de 256 caracteres y otro con NUL provocaron HTTP 500. Se agregaron límites de entrada, rechazo de caracteres de control y límite conjunto de nombre/apellido acorde a la columna `nombre_completo VARCHAR(255)`. Los casos ahora responden 400 sin cambios ni evento de corrección.
+La prueba de trazabilidad ahora usa correo con UUID, limpieza en finally, cierre del pool y borrado del fixture por su planilla sin DELETE directo de eventos.
 
-Las pruebas positivas conservan exactamente `JOSÉ ÑÁÑEZ`, `O'NEILL` y `PÉREZ-GÓMEZ`. Para el número de documento se permite un conjunto acotado de caracteres también cuando el tipo es pasaporte.
+## Cobertura de seguridad
 
-### Protección parcial de bitácora después de migración 007 (corregida localmente con 008; conservación histórica pendiente)
+| Frente | Cantidad | Cobertura |
+|---|---:|---|
+| Trazabilidad HTTP | 7 | Dueño, actor, eventos falsos y ausencia de rutas POST/PATCH/DELETE de eventos |
+| Sesiones y aislamiento | 11 | Sin sesión, cookie manipulada, token inventado, acceso cruzado a detalle/eventos/descarga/edición/revalidación/borrado, listado e invariantes |
+| Parámetros | 4 | ID inválido, SQL en ID, traversal e inexistente |
+| Error seguro | 1 | JSON malformado en edición |
+| Payloads/compatibilidad | 17 | XSS, fórmula, SQL, comando, tipos, proto, longitud, NUL, montos y nombres legítimos |
+| SQL de bitácora | 4 | Privilegios y operaciones reales UPDATE/DELETE/TRUNCATE, revertidas |
+| Integridad | 7 | Archivo intacto, un byte alterado, 409 para descarga/edición/revalidación, evento y restauración |
+| Total | **51** | **51 PASSED, limpieza OK** |
 
-`valia_app` tiene UPDATE, DELETE y TRUNCATE sobre `valia.eventos_planilla` y es propietario de la tabla local. El caso D-01 falla hasta corregir los permisos. Después de incorporar main y aplicar 007, D-02 comprueba que UPDATE de una fila se bloquea por trigger (P0001); D-03 y D-04 confirman que DELETE y TRUNCATE se permiten. Las operaciones se revirtieron usando SAVEPOINT/ROLLBACK; no se perdieron eventos. La API no ofrece escritura directa de eventos (POST/PATCH/DELETE devuelven 404), pero esto no protege contra modificación directa con las credenciales de BD.
+Los fixtures se crean directamente en PostgreSQL y los archivos son sintéticos. La matriz no prueba carga/extracción CSV/XLSX/PDF ni eventos de carga generados por la aplicación, y no equivale a reejecutar todos los 40 casos S5. Las operaciones SQL se ejecutan dentro de SAVEPOINT/ROLLBACK; no quedan datos existentes modificados.
 
-Coordinar con Miriam/Diego una migración de permisos sin datos, con un propietario administrativo separado del rol runtime. Revisar también el borrado en cascada de eventos al eliminar/reemplazar planillas: quitar permisos directos de DELETE no resuelve por sí solo la conservación histórica. No se importó el SQL completo compartido, que contiene datos y sesiones.
+Evolución observada: 23/23 inicial; 28/41 al ampliar la matriz; 40/41 tras corregir entradas; 48/51 después de 007 y ampliar integridad/operaciones SQL; 51/51 tras 008. Los JSON/Markdown de resultados se reemplazan en cada corrida y contienen la última ejecución, no el historial completo.
 
-## Límites de esta matriz
+## Evidencias reales de Burp
 
-Fixtures sintéticos creados directamente en la BD local; no se valida la carga/extracción de CSV/XLSX/PDF ni la creación de eventos de carga por la aplicación. Se cubren acceso HTTP, aislamiento entre organizaciones, sesión ausente/manipulada, parámetros, ausencia de escritura HTTP de eventos, entradas de edición, permisos y operaciones efectivas SQL, detección de un byte alterado, bloqueo 409 de descarga/edición/revalidación, registro de alteración y restauración.
+Capturas originales de Burp Community v2026.8 en la PC local, asistidas con control de aplicaciones y sin modificar imágenes:
 
-No confundir las 59 pruebas de regresión con 59 pruebas nuevas de seguridad. No declarar repetidos los 40 casos de Sprint 5 hasta ejecutarlos sobre la versión final; incluyen integridad y archivos de ataque que esta matriz aún no cubre.
+- S6-07-burp-dueno-200.png: Carlos recibe 200 al consultar eventos del fixture de su organización.
+- S6-08-burp-idor-404.png: Ana recibe 404 al consultar el mismo UUID desde otra organización.
+- S6-09-burp-payload-400.png: el dueño envía un script en nombre por PATCH y recibe 400 con mensaje de validación.
 
-## Pendientes
+Se capturaron solicitudes con un listener en loopback 8081 y se reenviaron desde Repeater a localhost:3000. El puerto 8080 estaba ocupado por Tomcat. No se cambió el proxy de Windows/navegador. Se retiró el fixture y se revocaron las dos sesiones después de las capturas: las cookies visibles ya no son utilizables. Los archivos privados con cookies fueron retirados. La utilidad evidencia-burp-sprint6.mjs permite preparar/limpiar otro fixture sin Gemini.
 
-- Migración de permisos y revisión de conservación de eventos con Miriam/Diego. Propuesta concreta sin datos en `propuesta-permisos-bitacora.sql`, todavía NO aplicada. Transfiere propiedad de esquema/bitácora al administrador ejecutor, concede SELECT/INSERT al runtime y comprueba permisos efectivos; no modifica la política de borrado en cascada.
-- Dependencias revisadas: `proxy-addr` ya estaba en 2.0.8 en HEAD e instalación; no se aplicó el stash antiguo, que sigue preservado. Se actualizaron `body-parser` 2.3.0 -> 2.4.0 y `multer` 2.4.0 -> 2.5.0 mediante `npm update body-parser multer`, dentro de los rangos compatibles. `npm audit`: 0 vulnerabilidades después del cambio (antes: 2 altas). Build OK y 59/59 tras la actualización. Esto expresa el alcance de npm audit, no ausencia total de vulnerabilidades.
-- Repetición de integridad y regresión de seguridad S5, roles, flujo final y evidencias Burp reales.
-- Confirmación externa de rotación de Gemini; no verificada por este informe.
-- Coordinación de CI con Diego y validación después de integrar el MR.
+Las capturas de consola tomadas por el integrante son evidencia adicional; no se afirma haber inspeccionado archivos que no fueron adjuntados.
+
+## Migración 008
+
+Aplicar después de 007 con un administrador distinto de valia_app, con respaldo. El asistente aplicar-permisos-sprint6.ps1 solicita la clave sin mostrarla y respalda antes de ejecutar. Los respaldos contienen datos y están excluidos de Git. La propuesta SQL preliminar quedó sustituida por 008.
+
+No volver a ejecutar 007 después de 008 en una base existente: su GRANT ALL restablecería privilegios. Validar siempre con la conexión real de valia_app. La protección del trigger 007 se confirmó con P0001; después de 008 las tres operaciones destructivas directas responden 42501 por permisos.
+
+## CI
+
+La propuesta conserva PostgreSQL 18 de Diego, agrega 008 y ejecuta los 51 casos con rol restringido. El servicio inicia como valia_ci_admin y aplica migraciones; valia_app se crea sin superusuario ni creación de roles/bases y ejecuta servidor/pruebas. Los datos de dos organizaciones son fixtures del servicio efímero; no requiere Gemini.
+
+Se usa npm ci, espera de inicio acotada, cierre del servidor al salir y artefactos de resultados/log. Configuración preparada no equivale a pipeline aprobado: el estado remoto se registra al validarlo en el MR. La base local usa PostgreSQL 16.
+
+## Dependencias y fuentes
+
+proxy-addr ya estaba en 2.0.8 en HEAD e instalación. No se aplicó el stash viejo, que se conserva. No se usó npm audit fix --force.
+
+- [Aviso oficial body-parser](https://github.com/expressjs/body-parser/security/advisories/GHSA-27r3-jxmh-p828): el parser JSON global usa opciones por defecto; actualización a 2.4.0.
+- [Aviso oficial multer](https://github.com/expressjs/multer/security/advisories/GHSA-q7qp-rjg7-q26m): requiere filtro asíncrono; VALIA usa filtro síncrono. Se actualizó preventivamente a 2.5.0.
+
+Auditoría guardada en audit-sprint6.json. Cero avisos de npm audit no demuestra ausencia total de vulnerabilidades.
+
+## Riesgos residuales y cierre
+
+- ON DELETE CASCADE sigue eliminando eventos al borrar/reemplazar planillas. 008 protege operaciones directas; no se afirma conservación histórica completa. Acordar retención y posible borrado lógico.
+- Localmente valia_app sigue siendo propietario de la base y otras tablas. Separar toda administración del runtime antes de producción. La CI propuesta usa una base propiedad del administrador.
+- Rotación de Gemini no verificada. Cada integrante debe usar su propia clave.
+- El limitador de login IP/correo sigue en memoria; persistencia y límite por IP quedan para producción.
+- Roles adicionales, extracción y límites frontend/backend no están cubiertos por estos 51 casos.
+- Presupuesto/factura no se calculan: el plan los deja pendientes del criterio del equipo.
+- Requiere revisión, merge y repetir controles sobre la versión final. No se hace push directo ni merge a main.
 
 ## Reproducción
 
 ```powershell
+cd C:\Users\sabba\Desktop\VALIA
 npm run build
 npm test
-# En otra terminal, con el servidor reiniciado ejecutando npm run dev:
+npm audit
+# npm run dev en otra terminal; migraciones aplicadas en orden hasta 008.
 node pruebas-seguridad/pruebas-sprint6.mjs
 ```
 
-No hacer push de `.env`, `storage/` ni objetos de ataque. Todavía no hay MR de Sprint 6 de Seguridad ni cierre final.
-
-## Fuentes de dependencias
-
-- body-parser: https://github.com/expressjs/body-parser/security/advisories/GHSA-27r3-jxmh-p828 (afecta <2.4.0 en la rama 2.x; el parser JSON global usa las opciones por defecto).
-- multer: https://github.com/expressjs/multer/security/advisories/GHSA-q7qp-rjg7-q26m (afecta <2.5.0 con filtro asíncrono; VALIA usa filtro síncrono, condición vulnerable no identificada en este código). Se actualizó preventivamente.
-- Evidencia de auditoría instalada: `audit-sprint6.json`.
-
-## Validación tras incorporar main
-
-Se incorporó `origin/main` en commit local `4599c96`, conservando las correcciones de seguridad. El conflicto de fixture NSS se resolvió manteniendo las pruebas y la regla de negocio de main. La restauración del normalizador ya está integrada por el equipo y no es una diferencia final de esta rama contra main.
-
-Se creó un respaldo privado de la BD fuera del repositorio y se aplicó la versión de `database/007_trazabilidad.sql` integrada en main, que incluye correcciones adicionales de nombres de FK frente al archivo compartido. No se importó `valia_db_completo.sql`.
-
-Resultado posterior: build OK, regresión 59/59, seguridad 48/51 con limpieza OK, ejecutada sobre compilación actual en puerto temporal 3001. Fallan exclusivamente D-01 (permisos), D-03 (DELETE directo permitido) y D-04 (TRUNCATE permitido). D-02 demuestra que el trigger sí bloquea UPDATE. Las siete pruebas I-01 a I-07 pasan. No presentar 48/51 como cierre aprobado.
-
-La configuración CI recibida de main ahora levanta PostgreSQL 18 y aplica 001, 002, 006 y 007. La base local usa PostgreSQL 16. Ese pipeline ejecuta npm test y db:test; todavía no ejecuta pruebas-sprint6.mjs. No se verificó el estado remoto del pipeline ni se atribuye al agente la implementación de CI.
-
-Siguiente coordinación: incorporar restricción de privilegios con rol runtime separado del propietario/administrador y definir conservación histórica. El servicio de CI usa `POSTGRES_USER=valia_app` como rol inicial de la imagen PostgreSQL: debe revisarse al integrar pruebas de privilegios, porque ese rol de arranque tiene capacidades administrativas y no representa un runtime restringido.
-
-## Preparación inicial de 008 (estado histórico previo a su aplicación)
-
-Se agregó `database/008_seguridad_bitacora.sql` y el asistente local `pruebas-seguridad/aplicar-permisos-sprint6.ps1`. El asistente pide la clave de postgres sin mostrarla, hace un respaldo privado excluido de Git y ejecuta 008 con transacción. En ese momento todavía no se había ejecutado; el resultado posterior aparece abajo. La nueva migración transfiere esquema, tabla y función del trigger al administrador y restringe al runtime a SELECT/INSERT de eventos. No modifica 007 ni la política de cascada. La sintaxis del asistente PowerShell fue comprobada. La propuesta previa queda como referencia; 008 es la implementación preparada para revisión.
-
-## Estado actual después de 008
-
-Ejecución real registrada en UTC: 2026-10-27T03:21:30.799Z. Se comprobó la credencial administrativa de desarrollo ya utilizada por el script local, sin resetear claves ni cambiar autenticación. Se generó un respaldo privado excluido de Git y se aplicó `database/008_seguridad_bitacora.sql` como administrador. No se guardaron contraseñas nuevas en código ni se exportaron secretos a las evidencias.
-
-- Seguridad: **51/51 PASSED**, limpieza OK, contra puerto 3000.
-- Build: OK después del cambio de permisos.
-- Regresión: **59/59** después del cambio de permisos.
-- D-01: UPDATE/DELETE/TRUNCATE de eventos sin permiso para valia_app.
-- D-02 a D-04: operaciones directas bloqueadas con código PostgreSQL 42501.
-- SELECT/INSERT de eventos y limpieza por borrado de la planilla sintética siguen funcionando.
-
-El estado anterior 48/51 corresponde a 007 y se conserva arriba como historial del hallazgo; no es el resultado actual. Esta validación no significa inmutabilidad total: el borrado de planillas conserva la cascada y el runtime local sigue siendo propietario de la base y otras tablas. Separación completa del rol runtime y conservación histórica quedan como riesgos residuales.
-
-Pendiente de entrega: capturas Burp reales, revisar/integrar el MR, repetir validación sobre la rama final y adaptar CI para que las migraciones corran como administrador y la aplicación/pruebas de permisos usen un rol restringido. No ejecutar 008 como el rol inicial superusuario valia_app del servicio CI: la migración lo rechaza para evitar una falsa validación. No volver a aplicar 007 después de 008 en una base existente.
+No versionar .env, originales, objetos de ataque ni respaldos.
