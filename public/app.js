@@ -67,8 +67,13 @@ $('upload-form').addEventListener('submit', async event => {
       const data = await response.json().catch(() => null);
 
       if (data && data.requiereRevision && data.id) {
+        const e = Number(data.totalErrores || 0);
+        const a = Number(data.totalAnomalias || 0);
+        const partes = [];
+        if (e > 0) partes.push(`${e} ${e === 1 ? 'error de datos' : 'errores de datos'}`);
+        if (a > 0) partes.push(`${a} ${a === 1 ? 'anomalía de cálculo CSS' : 'anomalías de cálculo CSS'}`);
         status(
-          `La planilla tiene ${data.totalErrores} errores. Redirigiendo al panel de revisión…`,
+          `Planilla recibida. Encontramos ${partes.join(' y ') || 'puntos por revisar'}. Te llevamos al panel de revisión…`,
           'warning'
         );
 
@@ -79,20 +84,14 @@ $('upload-form').addEventListener('submit', async event => {
         return;
       }
 
-      // 422 por otra razón (formato no reconocido, etc.)
-      throw new Error(
-        data?.mensaje || 'El servidor rechazó el archivo. Revisa el formato y el tamaño.'
-      );
+      // 422 por otra razón (formato no reconocido, no es planilla, etc.)
+      throw new Error(window.ValiaMensajes.mensajeSeguro(422, data));
     }
 
     if (!response.ok) {
       const data = await response.json().catch(() => null);
-      throw new Error(
-        data?.mensaje ||
-          (response.status === 413
-            ? 'El archivo supera el tamaño permitido por el servidor.'
-            : `El servidor rechazó la carga (HTTP ${response.status}).`)
-      );
+      // Nunca se muestra el código HTTP ni detalles internos al empleador.
+      throw new Error(window.ValiaMensajes.mensajeSeguro(response.status, data));
     }
 
     // ---------------------------------------------
@@ -114,7 +113,7 @@ $('upload-form').addEventListener('submit', async event => {
 
     const planillaId = response.headers.get('X-Planilla-Id') || '';
     status(
-      `Archivo procesado sin errores. Descarga iniciada: ${filename}. Registrada como ${planillaId}.`,
+      `Planilla validada sin errores. Descarga iniciada: ${filename}. Quedó registrada en «Mis planillas»${planillaId ? ` (ID ${planillaId.slice(0, 8)}…)` : ''}.`,
       'success'
     );
 
@@ -123,9 +122,9 @@ $('upload-form').addEventListener('submit', async event => {
   } catch (error) {
     status(
       error.name === 'AbortError'
-        ? 'La API no respondió a tiempo. No pudimos confirmar la recepción; comprueba el servidor antes de reenviar.'
+        ? 'VALIA tardó demasiado en responder. Antes de reenviar, revisa «Mis planillas» para confirmar si la carga se registró.'
         : error instanceof TypeError
-          ? 'No pudimos confirmar la recepción. Comprueba la conexión y que la API esté en ejecución antes de reenviar.'
+          ? 'No pudimos conectar con VALIA. Comprueba tu conexión e inténtalo de nuevo.'
           : error.message,
       'error'
     );

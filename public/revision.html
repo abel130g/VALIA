@@ -7,6 +7,8 @@
   <link rel="stylesheet" href="styles.css" />
   <script src="auth.js" defer></script>
   <script src="integridad.js" defer></script>
+  <script src="mensajes.js" defer></script>
+  <script src="trazabilidad.js" defer></script>
   <script src="revision.js" defer></script>
 </head>
 <body class="revision-body">
@@ -85,13 +87,20 @@
           </div>
         </div>
 
+        <div id="aviso" class="aviso" role="alert" hidden></div>
+
         <section id="integridad" class="integridad-card" aria-label="Integridad del archivo" hidden></section>
 
+        <section id="trazabilidad" class="traza-card" aria-label="Actividad de la planilla" hidden></section>
+
         <div id="resumen" class="status" role="status" aria-live="polite"></div>
+
+        <ul id="anomalias" class="anomalias-lista" aria-label="Anomalías de cálculo CSS" hidden></ul>
 
         <div class="tabla-wrapper">
           <table id="tabla" class="tabla-excel"></table>
         </div>
+
       </div>
     </main>
   </div>
