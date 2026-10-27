@@ -1,9 +1,9 @@
 {
-  "fecha": "2026-10-27T03:03:48.812Z",
-  "base": "http://localhost:3001",
+  "fecha": "2026-10-27T03:21:30.799Z",
+  "base": "http://localhost:3000",
   "alcance": "Accesos HTTP, trazabilidad, payloads, integridad y permisos/operaciones SQL sobre fixture sintético; operaciones SQL revertidas. No cubre carga/extracción ni todos los casos S5.",
   "total": 51,
-  "passed": 48,
+  "passed": 51,
   "limpieza": true,
   "resultados": [
     {
@@ -290,29 +290,29 @@
       "id": "D-01",
       "caso": "Permisos SQL de bitácora",
       "esperado": "sin UPDATE, DELETE ni TRUNCATE",
-      "obtenido": "{\"modificar\":true,\"borrar\":true,\"vaciar\":true}",
-      "resultado": "FAILED"
+      "obtenido": "{\"modificar\":false,\"borrar\":false,\"vaciar\":false}",
+      "resultado": "PASSED"
     },
     {
       "id": "D-02",
       "caso": "Operación directa de bitácora: UPDATE",
       "esperado": "bloqueada",
-      "obtenido": "bloqueado (P0001)",
+      "obtenido": "bloqueado (42501)",
       "resultado": "PASSED"
     },
     {
       "id": "D-03",
       "caso": "Operación directa de bitácora: DELETE",
       "esperado": "bloqueada",
-      "obtenido": "permitido (revertido)",
-      "resultado": "FAILED"
+      "obtenido": "bloqueado (42501)",
+      "resultado": "PASSED"
     },
     {
       "id": "D-04",
       "caso": "Operación directa de bitácora: TRUNCATE",
       "esperado": "bloqueada",
-      "obtenido": "permitido (revertido)",
-      "resultado": "FAILED"
+      "obtenido": "bloqueado (42501)",
+      "resultado": "PASSED"
     },
     {
       "id": "I-01",

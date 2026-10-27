@@ -2,8 +2,8 @@
 
 Accesos HTTP, trazabilidad, payloads, integridad y permisos/operaciones SQL sobre fixture sintético; operaciones SQL revertidas. No cubre carga/extracción ni todos los casos S5.
 
-Fecha UTC: 2026-10-27T03:03:48.812Z
-Resultado: 48/51 PASSED. Limpieza: OK.
+Fecha UTC: 2026-10-27T03:21:30.799Z
+Resultado: 51/51 PASSED. Limpieza: OK.
 
 | ID | Caso | Esperado | Obtenido | Resultado |
 |---|---|---|---|---|
@@ -47,10 +47,10 @@ Resultado: 48/51 PASSED. Limpieza: OK.
 | S-15 | Conserva nombre legítimo: JOSÉ ÑÁÑEZ | 200 y valor exacto | 200 | PASSED |
 | S-16 | Conserva nombre legítimo: O'NEILL | 200 y valor exacto | 200 | PASSED |
 | S-17 | Conserva nombre legítimo: PÉREZ-GÓMEZ | 200 y valor exacto | 200 | PASSED |
-| D-01 | Permisos SQL de bitácora | sin UPDATE, DELETE ni TRUNCATE | {"modificar":true,"borrar":true,"vaciar":true} | FAILED |
-| D-02 | Operación directa de bitácora: UPDATE | bloqueada | bloqueado (P0001) | PASSED |
-| D-03 | Operación directa de bitácora: DELETE | bloqueada | permitido (revertido) | FAILED |
-| D-04 | Operación directa de bitácora: TRUNCATE | bloqueada | permitido (revertido) | FAILED |
+| D-01 | Permisos SQL de bitácora | sin UPDATE, DELETE ni TRUNCATE | {"modificar":false,"borrar":false,"vaciar":false} | PASSED |
+| D-02 | Operación directa de bitácora: UPDATE | bloqueada | bloqueado (42501) | PASSED |
+| D-03 | Operación directa de bitácora: DELETE | bloqueada | bloqueado (42501) | PASSED |
+| D-04 | Operación directa de bitácora: TRUNCATE | bloqueada | bloqueado (42501) | PASSED |
 | I-01 | Original intacto | VERIFICADA | VERIFICADA | PASSED |
 | I-02 | Un byte alterado se detecta | ALTERADA | ALTERADA | PASSED |
 | I-03 | Integridad bloquea GET /descargar | 409 INTEGRIDAD_ALTERADA | 409 | PASSED |
