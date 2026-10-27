@@ -14,3 +14,6 @@ storage/originales/*
 
 # Pruebas de seguridad: archivos de ataque generados localmente
 pruebas-seguridad/objetos-ataque/
+
+# Respaldos privados de PostgreSQL: contienen datos y hashes de sesiones.
+pruebas-seguridad/respaldos-locales/

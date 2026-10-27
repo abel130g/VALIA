@@ -74,3 +74,7 @@ Resultado posterior: build OK, regresión 59/59, seguridad 48/51 con limpieza OK
 La configuración CI recibida de main ahora levanta PostgreSQL 18 y aplica 001, 002, 006 y 007. La base local usa PostgreSQL 16. Ese pipeline ejecuta npm test y db:test; todavía no ejecuta pruebas-sprint6.mjs. No se verificó el estado remoto del pipeline ni se atribuye al agente la implementación de CI.
 
 Siguiente coordinación: incorporar restricción de privilegios con rol runtime separado del propietario/administrador y definir conservación histórica. El servicio de CI usa `POSTGRES_USER=valia_app` como rol inicial de la imagen PostgreSQL: debe revisarse al integrar pruebas de privilegios, porque ese rol de arranque tiene capacidades administrativas y no representa un runtime restringido.
+
+## Corrección 008 preparada, pendiente de ejecución administrativa
+
+Se agregó `database/008_seguridad_bitacora.sql` y el asistente local `pruebas-seguridad/aplicar-permisos-sprint6.ps1`. El asistente pide la clave de postgres sin mostrarla, hace un respaldo privado excluido de Git y ejecuta 008 con transacción. Todavía NO se ejecutó; no se declara 51/51. La nueva migración transfiere esquema, tabla y función del trigger al administrador y restringe al runtime a SELECT/INSERT de eventos. No modifica 007 ni la política de cascada. La sintaxis del asistente PowerShell fue comprobada. La propuesta previa queda como referencia; 008 es la implementación preparada para revisión.
