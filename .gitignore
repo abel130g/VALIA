@@ -17,3 +17,9 @@ pruebas-seguridad/objetos-ataque/
 
 # Respaldos privados de PostgreSQL: contienen datos y hashes de sesiones.
 pruebas-seguridad/respaldos-locales/
+
+# Resultados que regeneran las suites (el CI los guarda como artefactos).
+# La copia de cada review vive en docs/evidencias/.
+pruebas-seguridad/resultados-*.json
+pruebas-seguridad/resultados-*.md
+pruebas-seguridad/audit-*.json

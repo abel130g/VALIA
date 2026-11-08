@@ -1,8 +1,7 @@
 {
-  "name": "valia-seguridad",
+  "name": "valia",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "VALIA (Validación Inteligente Automatizada): API y panel web para recibir, validar y proteger planillas de empleadores de la CSS (Panamá).",
   "scripts": {
     "dev": "tsx src/server.ts",
     "build": "tsc",

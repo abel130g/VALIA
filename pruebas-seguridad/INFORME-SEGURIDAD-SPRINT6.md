@@ -71,7 +71,7 @@ proxy-addr ya estaba en 2.0.8 en HEAD e instalación. No se aplicó el stash vie
 - [Aviso oficial body-parser](https://github.com/expressjs/body-parser/security/advisories/GHSA-27r3-jxmh-p828): el parser JSON global usa opciones por defecto; actualización a 2.4.0.
 - [Aviso oficial multer](https://github.com/expressjs/multer/security/advisories/GHSA-q7qp-rjg7-q26m): requiere filtro asíncrono; VALIA usa filtro síncrono. Se actualizó preventivamente a 2.5.0.
 
-Auditoría guardada en audit-sprint6.json. Cero avisos de npm audit no demuestra ausencia total de vulnerabilidades.
+Auditoría guardada en docs/evidencias/audit-sprint6.json. Cero avisos de npm audit no demuestra ausencia total de vulnerabilidades.
 
 ## Riesgos residuales y cierre
 
