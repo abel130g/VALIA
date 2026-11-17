@@ -12,6 +12,7 @@ import {
   autenticar,
   requerirRol,
   ROLES_PLANILLAS,
+  ROLES_AUDITORIA,
   iniciarSesion,
   obtenerSesion,
   cerrarSesion,
@@ -51,6 +52,7 @@ import {
   actualizarResultadoPlanillaApp,
 } from "./repositories/planillaAppRepository";
 import { guardarEvento, listarEventos, type DatosActor } from "./repositories/eventoRepository";
+import { auditoriaRouter } from "./routes/auditoria";
 
 const app = express();
 
@@ -178,6 +180,9 @@ app.get("/api/auth/me", autenticar, (req, res) => {
   const s = req.sesion!;
   res.json({ exitoso: true, usuario: { nombre: s.nombre, email: s.email, organizacion: s.organizacion, roles: s.roles } });
 });
+
+// PB-11: consultas de solo lectura del auditor de la CSS (rutas GET en routes/auditoria.ts).
+app.use("/api/auditoria", autenticar, requerirRol(...ROLES_AUDITORIA), auditoriaRouter);
 
 app.use("/api/planillas", autenticar, requerirRol(...ROLES_PLANILLAS));
 

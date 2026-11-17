@@ -47,6 +47,8 @@ test_project:
       done
       PGPASSWORD="$DATABASE_PASSWORD" psql -X -v ON_ERROR_STOP=1 -h postgres -U valia_app -d valia_db \
         -f pruebas-seguridad/seed-segunda-organizacion.sql
+      PGPASSWORD="$DATABASE_PASSWORD" psql -X -v ON_ERROR_STOP=1 -h postgres -U valia_app -d valia_db \
+        -f pruebas-seguridad/seed-auditor.sql
       unset PGPASSWORD
 
   script:
