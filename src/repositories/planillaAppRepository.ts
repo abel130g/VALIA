@@ -6,6 +6,7 @@ import {
   verificarIntegridadPlanilla,
 } from "../service/integridadService";
 import { problemasDePlanilla } from "../service/planillaService";
+import { esPeriodoValido } from "../service/calculosCSS";
 
 type MetadataPlanilla = {
   nombreEmpresa?: string;
@@ -48,10 +49,19 @@ export function periodoDesdeColumnas(mes: unknown, anio: unknown): string {
   return "Sin período";
 }
 
+/**
+ * PB-19: al leer, un período vacío vuelve como el texto "Sin período"
+ * (periodoDesdeColumnas). Ese texto es para mostrar: al guardar se
+ * vuelve a escribir vacío para no convertirlo en dato.
+ */
+function periodoGuardable(periodo: string | undefined): string {
+  return esPeriodoValido(periodo) ? periodo : "";
+}
+
 function metadataDe(planilla: PlanillaGuardada): MetadataPlanilla {
   return {
     nombreEmpresa: planilla.nombreEmpresa,
-    periodo: planilla.periodo,
+    periodo: periodoGuardable(planilla.periodo),
     periodoDetectado: planilla.periodoDetectado,
     errores: planilla.errores,
     declarados: planilla.declarados,
@@ -252,7 +262,7 @@ export async function guardarMetadatosPlanillaApp(planilla: PlanillaGuardada): P
     [
       planilla.id,
       planilla.nombreEmpresa || null,
-      planilla.periodo || null,
+      periodoGuardable(planilla.periodo) || null,
       JSON.stringify(metadataDe(planilla)),
     ]
   );
