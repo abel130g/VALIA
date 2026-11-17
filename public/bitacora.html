@@ -80,7 +80,7 @@
       <header class="pagina-cabecera">
         <span class="rotulo acento">Auditoría</span>
         <h1>Bitácora del sistema<span class="punto">.</span></h1>
-        <p class="intro">Consulta las cargas, correcciones y descargas que el sistema tiene registradas sobre las planillas de todas las organizaciones.</p>
+        <p class="intro">Consulta las cargas, correcciones, descargas y borrados que el sistema tiene registrados sobre las planillas de todas las organizaciones. Los eventos se conservan aunque la planilla se elimine.</p>
       </header>
 
       <section class="tarjeta panel" aria-labelledby="bitacora-titulo">
@@ -89,20 +89,38 @@
             <h2 id="bitacora-titulo">Eventos</h2>
             <p class="panel-sub" id="bitacora-sub">Cargando…</p>
           </div>
-          <div class="bitacora-filtros">
-            <label class="buscador">
-              <span class="sr-only">Buscar en la bitácora</span>
-              <svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#buscar"></use></svg>
-              <input type="search" id="bitacora-buscar" placeholder="Buscar por archivo, usuario u organización…" autocomplete="off" />
-            </label>
-            <label>
-              <span class="sr-only">Tipo de evento</span>
-              <select id="bitacora-tipo" class="campo">
-                <option value="">Todos los eventos</option>
-              </select>
-            </label>
-          </div>
+          <label class="buscador">
+            <span class="sr-only">Buscar en la bitácora</span>
+            <svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#buscar"></use></svg>
+            <input type="search" id="bitacora-buscar" placeholder="Buscar por archivo, usuario u organización…" autocomplete="off" />
+          </label>
         </div>
+
+        <form class="bitacora-filtros" id="bitacora-filtros" role="search" aria-label="Filtros de la bitácora">
+          <label>
+            <span class="sr-only">Organización</span>
+            <select id="bitacora-organizacion" class="campo">
+              <option value="">Todas las organizaciones</option>
+            </select>
+          </label>
+          <label>
+            <span class="sr-only">Tipo de evento</span>
+            <select id="bitacora-tipo" class="campo">
+              <option value="">Todos los eventos</option>
+            </select>
+          </label>
+          <label class="filtro-fecha">
+            <span>Desde<span class="sr-only"> (fecha del evento)</span></span>
+            <input type="date" id="bitacora-desde" class="campo" />
+          </label>
+          <label class="filtro-fecha">
+            <span>Hasta<span class="sr-only"> (fecha del evento)</span></span>
+            <input type="date" id="bitacora-hasta" class="campo" />
+          </label>
+          <button type="button" id="bitacora-limpiar" class="boton-texto" hidden>Limpiar filtros</button>
+        </form>
+
+        <p id="bitacora-limite" class="aviso bitacora-limite" role="status" hidden></p>
 
         <div class="bitacora-tabla" id="bitacora-contenedor" aria-busy="true">
           <table class="tabla-datos">

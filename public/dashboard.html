@@ -21,6 +21,7 @@
   <script src="auth.js" defer></script>
   <script src="integridad.js" defer></script>
   <script src="mensajes.js" defer></script>
+  <script src="exportar.js" defer></script>
   <script src="dashboard.js" defer></script>
 </head>
 <body class="app" data-pagina="historial">
@@ -118,11 +119,14 @@
             <h2 id="historial-title">Historial</h2>
             <p class="panel-sub" id="historial-sub">Planillas registradas</p>
           </div>
-          <label class="buscador">
-            <span class="sr-only">Buscar planilla</span>
-            <svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#buscar"></use></svg>
-            <input type="search" id="search" placeholder="Buscar por archivo, empresa o ID…" autocomplete="off" />
-          </label>
+          <div class="panel-herramientas">
+            <label class="buscador">
+              <span class="sr-only">Buscar planilla</span>
+              <svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#buscar"></use></svg>
+              <input type="search" id="search" placeholder="Buscar por archivo, empresa o ID…" autocomplete="off" />
+            </label>
+            <button type="button" id="exportar-csv" class="ghost" data-solo-auditor disabled title="Descarga en CSV las planillas que se ven con los filtros actuales"><svg class="icono s" aria-hidden="true" focusable="false"><use href="assets/icons.svg#descargar"></use></svg><span>Exportar CSV</span></button>
+          </div>
         </div>
 
         <div class="panel-filtros">
@@ -146,6 +150,7 @@
                 <option value="">Cualquier integridad</option>
                 <option value="verificada">Integridad verificada</option>
                 <option value="alterada">Alteración detectada</option>
+                <option value="sin_verificar">Sin verificar</option>
               </select>
             </label>
             <label class="filtro-fecha">

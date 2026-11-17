@@ -15,11 +15,19 @@
  *  - Por defecto se ve un resumen (última acción) y la lista se despliega a pedido.
  *
  * Sprint 7 (PB-12): se agregan los eventos de eliminación y de descarga
- * (incluida la de la carga inicial). Los de una planilla borrada se mostrarán
- * cuando el backend los conserve (migración 009, PB-12); hoy aún se pierden.
- * Los nombres de tipo_evento nuevos son los acordados en
- * docs/sprint7/CONTRATO-API-FRONTEND-S7.md; un tipo desconocido se sigue
- * mostrando como "Actividad registrada", nunca rompe la vista.
+ * (incluida la de la carga inicial). El backend conserva los eventos de una
+ * planilla borrada (migración 009) y registra el propio borrado
+ * (PLANILLA_ELIMINADA). Un tipo desconocido se sigue mostrando como
+ * "Actividad registrada", nunca rompe la vista.
+ *
+ * Forma de los eventos: este módulo es el ÚNICO sitio que la interpreta.
+ *  - Empresa, GET /api/planillas/:id/eventos: id, tipo_evento, descripcion,
+ *    fecha_evento, tipo_actor, metadata, usuario_nombres, usuario_apellidos.
+ *  - Auditor, GET /api/auditoria/planillas/:id/eventos y /api/auditoria/eventos:
+ *    lo mismo más planilla_id, planilla_existe, organizacion_id, organizacion,
+ *    rol_snapshot, ip, user_agent, estado_anterior, estado_nuevo.
+ * Ambas llegan en snake_case; por robustez también se acepta camelCase.
+ * Nunca se muestran ip, user_agent ni prefijos de huella que traiga metadata.
  *
  * Módulo puro + exportable a Node para pruebas (src/tests/frontendS6.test.ts y frontendS7.test.ts).
  */
@@ -67,7 +75,9 @@
     ARCHIVO_ORIGINAL_DESCARGADO: { titulo: 'Archivo original descargado', tono: 'descarga',
       detalle: () => 'Se descargó el archivo tal como se recibió en la carga inicial.' },
     PLANILLA_ELIMINADA: { titulo: 'Planilla eliminada', tono: 'borrado',
-      detalle: () => 'Se eliminó la planilla.' },
+      detalle: m => String(m && m.motivo || '').toLowerCase() === 'reemplazo'
+        ? 'Se eliminó la planilla al cargar una nueva versión del mismo archivo. Su actividad anterior se conserva en la bitácora.'
+        : 'Se eliminó la planilla. Su actividad anterior se conserva en la bitácora.' },
     INTEGRIDAD_VERIFICADA: { titulo: 'Integridad verificada', tono: 'ok',
       detalle: () => 'El archivo original coincide con su huella digital.' },
     INTEGRIDAD_ALTERADA: { titulo: 'Alteración detectada', tono: 'alerta',
@@ -90,21 +100,50 @@
     try { return JSON.parse(raw); } catch { return {}; }
   }
 
+  const ETIQUETAS_ROL = {
+    ELABORADOR_EMPRESA: 'Elaborador de planillas',
+    ADMIN_EMPRESA: 'Administrador de empresa',
+    OPERADOR_CSS: 'Operador CSS',
+    AUDITOR_CSS: 'Auditor CSS',
+    ADMIN_SEGURIDAD_CSS: 'Administrador de seguridad CSS'
+  };
+
+  /** Lee un campo en snake_case o, si no está, en camelCase. */
+  function leer(ev, snake, camel) {
+    return ev[snake] !== undefined ? ev[snake] : ev[camel];
+  }
+
+  function texto(v) {
+    return typeof v === 'string' ? v.trim() : '';
+  }
+
   function actorDe(ev) {
-    const nombre = [ev.usuario_nombres, ev.usuario_apellidos].filter(Boolean).join(' ').trim();
+    const nombre = [leer(ev, 'usuario_nombres', 'usuarioNombres'), leer(ev, 'usuario_apellidos', 'usuarioApellidos')]
+      .filter(Boolean).join(' ').trim();
     if (nombre) return nombre;
-    return String(ev.tipo_actor || '').toUpperCase() === 'USUARIO' ? 'Usuario de la organización' : 'Sistema VALIA';
+    return String(leer(ev, 'tipo_actor', 'tipoActor') || '').toUpperCase() === 'USUARIO' ? 'Usuario de la organización' : 'Sistema VALIA';
+  }
+
+  /** rol_snapshot llega como "ELABORADOR_EMPRESA" o "A,B" (roles de la sesión). '' si no viene. */
+  function rolDe(ev) {
+    return texto(leer(ev, 'rol_snapshot', 'rolSnapshot'))
+      .split(',').map(r => r.trim()).filter(Boolean)
+      .map(r => ETIQUETAS_ROL[r.toUpperCase()] || r)
+      .join(', ');
   }
 
   /** Convierte un evento de la API en un objeto listo para pintar. null = no se muestra. */
   function normalizar(ev) {
     if (!ev || typeof ev !== 'object') return null;
-    const tipo = String(ev.tipo_evento || '').toUpperCase();
+    const tipo = String(leer(ev, 'tipo_evento', 'tipoEvento') || '').toUpperCase();
     if (!tipo || OCULTOS.has(tipo)) return null;
-    const fecha = new Date(ev.fecha_evento);
+    const fecha = new Date(leer(ev, 'fecha_evento', 'fechaEvento'));
     if (Number.isNaN(fecha.getTime())) return null;
     const meta = leerMetadata(ev.metadata);
     const def = CATALOGO[tipo];
+    const conUsuario = !!(leer(ev, 'usuario_nombres', 'usuarioNombres') || leer(ev, 'usuario_apellidos', 'usuarioApellidos'));
+    const existe = leer(ev, 'planilla_existe', 'planillaExiste');
+    const planillaId = leer(ev, 'planilla_id', 'planillaId');
     return {
       id: String(ev.id ?? ''),
       tipo,
@@ -112,9 +151,18 @@
       detalle: def ? def.detalle(meta) : 'Se registró una acción sobre la planilla.',
       tono: def ? def.tono : 'info',
       actor: actorDe(ev),
-      esSistema: !(ev.usuario_nombres || ev.usuario_apellidos) && String(ev.tipo_actor || '').toUpperCase() !== 'USUARIO',
+      rol: rolDe(ev),
+      esSistema: !conUsuario && String(leer(ev, 'tipo_actor', 'tipoActor') || '').toUpperCase() !== 'USUARIO',
       fecha: fecha.toISOString(),
-      clave: tipo === 'CAMPO_CORREGIDO' ? `${tipo}|${meta.fila}|${meta.campo}` : tipo
+      clave: tipo === 'CAMPO_CORREGIDO' ? `${tipo}|${meta.fila}|${meta.campo}` : tipo,
+      // Solo en la forma del auditor; en la de empresa quedan vacíos.
+      planillaId: planillaId ? String(planillaId) : '',
+      // true / false según el backend; null si la respuesta no lo dice (ruta de empresa).
+      planillaExiste: existe === true || existe === false ? existe : null,
+      organizacion: texto(ev.organizacion),
+      organizacionId: texto(leer(ev, 'organizacion_id', 'organizacionId')),
+      // El nombre del archivo viaja en metadata de PLANILLA_CARGADA, _REEMPLAZADA y _ELIMINADA.
+      archivo: texto(meta.nombreArchivo) || texto(leer(ev, 'nombre_archivo', 'nombreArchivo'))
     };
   }
 
@@ -197,7 +245,7 @@
             <time datetime="${escapar(ev.fecha)}" title="${escapar(fechaLegible(ev.fecha))}">${escapar(haceCuanto(ev.fecha, ahora))}</time>
           </div>
           <p>${escapar(ev.detalle)}</p>
-          <span class="traza-actor">${ev.esSistema ? 'Automático · ' : 'Por '}${escapar(ev.actor)}</span>
+          <span class="traza-actor">${ev.esSistema ? 'Automático · ' : 'Por '}${escapar(ev.actor)}${ev.rol ? ` · ${escapar(ev.rol)}` : ''}</span>
         </div>
       </li>`;
   }
@@ -236,7 +284,7 @@
         : ''}`;
   }
 
-  const api = { preparar, normalizar, htmlPanel, resumenConteos, haceCuanto, fechaLegible, icono, CATALOGO, ETIQUETAS_CAMPO, VISIBLES_POR_DEFECTO };
+  const api = { preparar, normalizar, htmlPanel, resumenConteos, haceCuanto, fechaLegible, icono, CATALOGO, ETIQUETAS_CAMPO, ETIQUETAS_ROL, VISIBLES_POR_DEFECTO };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.ValiaTrazabilidad = api;
 })(typeof window !== 'undefined' ? window : globalThis);

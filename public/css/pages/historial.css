@@ -151,6 +151,14 @@
     border-bottom: 1px solid var(--linea);
   }
 
+  /* Buscador y, para el auditor, "Exportar CSV" */
+  .panel-herramientas {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--e-2);
+  }
+
   /* ---------- Filtros de supervisión (solo auditor) ---------- */
   .filtros-auditor {
     display: flex;
@@ -366,6 +374,15 @@
 
     .filtros-auditor > label {
       width: 100%;
+    }
+
+    .panel-herramientas,
+    .panel-herramientas .buscador {
+      width: 100%;
+    }
+
+    .panel-herramientas > button {
+      flex: 1;
     }
 
     .filtro-fecha > span {

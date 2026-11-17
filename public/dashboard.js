@@ -6,7 +6,17 @@ let filtroActual = 'todas';
 let busqueda = '';
 let primeraCarga = true;
 
-// Filtros de supervisión (solo auditor): organización, integridad y fecha de carga.
+// Rutas por rol (PB-11): el auditor solo usa /api/auditoria/*, la empresa solo /api/planillas*.
+const RUTAS = {
+  empresa: '/api/planillas',
+  auditor: '/api/auditoria/planillas',
+  organizaciones: '/api/auditoria/organizaciones'
+};
+
+// Organizaciones del filtro (solo auditor): [{ id, razonSocial, totalPlanillas, ... }].
+let organizaciones = [];
+
+// Filtros de supervisión (solo auditor): organización (id), integridad y fecha de carga.
 let filtroOrganizacion = '';
 let filtroIntegridad = '';
 let filtroDesde = '';
@@ -57,11 +67,13 @@ function extension(nombre) {
 
 // ============================================================
 // FILTROS DEL AUDITOR (HU-11 / PB-11): organización, integridad
-// y fecha de carga, aplicados en el navegador
+// y fecha de carga. El backend los admite como parámetros, pero se
+// aplican en el navegador sobre la lista completa: así las cifras
+// por estado y el "N de M planillas" siguen siendo exactos.
 // ============================================================
 
-function organizacionDe(p) {
-  return String(p.organizacion || '').trim();
+function claveIntegridad(p) {
+  return window.ValiaIntegridad ? window.ValiaIntegridad.clave(p.integridad) : 'sin_verificar';
 }
 
 /** "AAAA-MM-DD" de un input date → Date en hora local (inicio o final del día). */
@@ -80,11 +92,8 @@ function hayFiltrosAuditor() {
 /** Solo filtra al auditor: un usuario normal nunca queda filtrado por controles que no ve. */
 function pasaFiltrosAuditor(p) {
   if (!esAuditor()) return true;
-  if (filtroOrganizacion && organizacionDe(p) !== filtroOrganizacion) return false;
-  if (filtroIntegridad) {
-    const integridad = window.ValiaIntegridad ? window.ValiaIntegridad.normalizar(p.integridad) : null;
-    if (!integridad || integridad.estado !== filtroIntegridad) return false;
-  }
+  if (filtroOrganizacion && p.organizacionId !== filtroOrganizacion) return false;
+  if (filtroIntegridad && claveIntegridad(p) !== filtroIntegridad) return false;
   const desde = limiteDia(filtroDesde, false);
   const hasta = limiteDia(filtroHasta, true);
   if (desde || hasta) {
@@ -96,20 +105,22 @@ function pasaFiltrosAuditor(p) {
   return true;
 }
 
-/** Rellena el select de organizaciones con los valores únicos de `todas`. */
+/**
+ * Rellena el select con GET /api/auditoria/organizaciones (incluye las que aún no
+ * tienen planillas). El valor es el id; el filtro compara con `organizacionId`.
+ */
 function poblarOrganizaciones() {
   const select = $('filtro-organizacion');
   if (!select) return;
-  const nombres = [...new Set(todas.map(organizacionDe).filter(Boolean))]
-    .sort((a, b) => a.localeCompare(b, 'es'));
-  const opciones = nombres.map(nombre => {
+  const opciones = organizaciones.map(o => {
     const opcion = document.createElement('option');
-    opcion.value = nombre;
-    opcion.textContent = nombre;
+    const n = Number(o.totalPlanillas || 0);
+    opcion.value = o.id;
+    opcion.textContent = `${o.razonSocial || 'Organización'} · ${n} ${n === 1 ? 'planilla' : 'planillas'}`;
     return opcion;
   });
   select.replaceChildren(select.options[0], ...opciones);
-  if (filtroOrganizacion && !nombres.includes(filtroOrganizacion)) filtroOrganizacion = '';
+  if (filtroOrganizacion && !organizaciones.some(o => o.id === filtroOrganizacion)) filtroOrganizacion = '';
   select.value = filtroOrganizacion;
 }
 
@@ -170,6 +181,16 @@ function actualizarCuentas() {
 
   const limpiar = $('filtros-limpiar');
   if (limpiar) limpiar.hidden = !activos;
+}
+
+/** "Exportar CSV" se habilita cuando hay algo que exportar con los filtros actuales. */
+function actualizarExportar(visibles) {
+  const btn = $('exportar-csv');
+  if (!btn) return;
+  btn.disabled = !esAuditor() || visibles === 0;
+  btn.querySelector('span').textContent = esAuditor() && visibles > 0 && visibles !== todas.length
+    ? `Exportar CSV (${visibles})`
+    : 'Exportar CSV';
 }
 
 function actualizarAtencion() {
@@ -244,6 +265,7 @@ function filtrar() {
         String(p.nombreArchivo || '').toLowerCase().includes(q) ||
         String(p.nombreEmpresa || '').toLowerCase().includes(q) ||
         String(p.organizacion || '').toLowerCase().includes(q) ||
+        String(p.ruc || '').toLowerCase().includes(q) ||
         String(p.id || '').toLowerCase().includes(q)
       );
     }
@@ -269,12 +291,39 @@ function htmlAcciones(p, alterada) {
     botones.push(`<a class="primary s" href="revision.html?id=${id}" data-abrir="${escapeHtml(p.id)}">Ver</a>`);
   }
 
-  botones.push(`
+  // El backend no borra planillas completadas (ya tienen su Excel SIPE) ni alteradas
+  // (409 PLANILLA_COMPLETADA / INTEGRIDAD_ALTERADA): no se ofrece la acción.
+  if (puedeEliminar(p, alterada)) {
+    botones.push(`
     <button type="button" class="danger s icon-action secundaria" data-eliminar="${escapeHtml(p.id)}" aria-label="Eliminar ${escapeHtml(p.nombreArchivo)}" title="Eliminar planilla">
       ${UI.icono('papelera', 's')}
     </button>`);
+  }
 
   return botones.join('');
+}
+
+function puedeEliminar(p, alterada) {
+  return p.estado !== 'completada' && !alterada;
+}
+
+/** Segunda línea de la fila. Empresa: empresa · período · empleados. Auditor: organización · RUC · período · empleados. */
+function htmlMeta(p, sep, empleados) {
+  const partes = esAuditor()
+    ? [p.organizacion || 'Organización', p.ruc ? `RUC ${p.ruc}` : '', p.periodo]
+    : [p.nombreEmpresa, p.periodo];
+  partes.push(`${empleados} ${empleados === 1 ? 'empleado' : 'empleados'}`);
+  return partes.filter(Boolean).map(escapeHtml).join(sep);
+}
+
+/** Tercera línea. El listado del auditor no trae "subido por" (solo el detalle). */
+function htmlMetaTenue(p, sep, idCorto) {
+  const problemas = `<span class="${tieneProblemas(p) ? 'problema' : ''}">${resumenProblemas(p)}</span>`;
+  const copiar = `<button type="button" class="id-copiar" data-copiar="${escapeHtml(p.id)}" title="Copiar ID completo" aria-label="Copiar ID de la planilla">ID ${escapeHtml(idCorto)}</button>`;
+  if (esAuditor()) {
+    return [problemas, p.formato ? escapeHtml(String(p.formato).toUpperCase()) : '', copiar].filter(Boolean).join(sep);
+  }
+  return [problemas, `Subido por ${escapeHtml(p.subidoPor || 'Desconocido')}`, copiar].join(sep);
 }
 
 function crearFila(p) {
@@ -294,15 +343,11 @@ function crearFila(p) {
     <span class="archivo-tipo" data-tipo="${escapeHtml(ext)}" aria-hidden="true">${escapeHtml(ext.toUpperCase())}</span>
     <div class="planilla-cuerpo">
       <a class="planilla-nombre" href="revision.html?id=${encodeURIComponent(p.id)}" data-abrir="${escapeHtml(p.id)}" title="${escapeHtml(p.nombreArchivo)}">${escapeHtml(p.nombreArchivo)}</a>
-      <span class="planilla-meta">
-        ${escapeHtml(p.nombreEmpresa)}${sep}${escapeHtml(p.periodo)}${sep}${empleados} ${empleados === 1 ? 'empleado' : 'empleados'}
-      </span>
-      <span class="planilla-meta tenue">
-        <span class="${tieneProblemas(p) ? 'problema' : ''}">${resumenProblemas(p)}</span>${sep}${esAuditor() && p.organizacion ? `${escapeHtml(p.organizacion)}${sep}` : ''}Subido por ${escapeHtml(p.subidoPor || 'Desconocido')}${sep}<button type="button" class="id-copiar" data-copiar="${escapeHtml(p.id)}" title="Copiar ID completo" aria-label="Copiar ID de la planilla">ID ${escapeHtml(idCorto)}</button>
-      </span>
+      <span class="planilla-meta">${htmlMeta(p, sep, empleados)}</span>
+      <span class="planilla-meta tenue">${htmlMetaTenue(p, sep, idCorto)}</span>
     </div>
     <span class="chip estado planilla-estado ${clase}">${escapeHtml(texto)}</span>
-    <span class="planilla-integridad">${integridad ? integridad.htmlCompacto(p.integridad) : ''}</span>
+    <span class="planilla-integridad">${integridad ? integridad.htmlCompacto(p.integridad, { sinVerificar: esAuditor() }) : ''}</span>
     <time class="planilla-fecha" datetime="${escapeHtml(p.fechaCarga)}" title="${escapeHtml(UI.fechaCompleta(p.fechaCarga))}">${escapeHtml(UI.haceCuanto(p.fechaCarga))}</time>
     <div class="planilla-acciones">${htmlAcciones(p, alterada)}</div>
   `;
@@ -317,6 +362,7 @@ function renderizar() {
   lista.replaceChildren(...filtradas.map(crearFila));
   renderizarVacio(filtradas.length !== 0);
   actualizarCuentas();
+  actualizarExportar(filtradas.length);
 
   if (primeraCarga) UI.escalonar(lista.children, 8);
 }
@@ -369,12 +415,36 @@ $('filtros-limpiar').addEventListener('click', () => {
   $('filtro-organizacion').focus();
 });
 
+async function pedirJSON(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw await window.ValiaMensajes.errorDeRespuesta(res);
+  return res.json();
+}
+
+/**
+ * Auditor: listado transversal y organizaciones en paralelo. Si fallan las
+ * organizaciones, el historial se muestra igual y el filtro queda solo con "Todas".
+ */
+async function cargarAuditor() {
+  const [planillas, orgs] = await Promise.all([
+    pedirJSON(RUTAS.auditor),
+    pedirJSON(RUTAS.organizaciones).catch(() => {
+      aviso('No se pudo cargar la lista de organizaciones. El filtro por organización no está disponible.', 'warning');
+      return null;
+    })
+  ]);
+  organizaciones = orgs && Array.isArray(orgs.organizaciones) ? orgs.organizaciones : [];
+  return Array.isArray(planillas.planillas) ? planillas.planillas : [];
+}
+
 async function cargar() {
   try {
-    const res = await fetch('/api/planillas');
-    if (!res.ok) throw await window.ValiaMensajes.errorDeRespuesta(res);
-    const data = await res.json();
-    todas = Array.isArray(data.planillas) ? data.planillas : [];
+    if (esAuditor()) {
+      todas = await cargarAuditor();
+    } else {
+      const data = await pedirJSON(RUTAS.empresa);
+      todas = Array.isArray(data.planillas) ? data.planillas : [];
+    }
     poblarOrganizaciones();
     actualizarResumen();
     renderizar();
@@ -423,6 +493,8 @@ document.addEventListener('click', async event => {
   const btn = event.target.closest('[data-eliminar]');
   if (!btn) return;
 
+  if (esAuditor()) return; // el botón no existe para el auditor; defensa adicional
+
   const id = btn.dataset.eliminar;
   const planilla = todas.find(p => p.id === id);
   const nombre = planilla?.nombreArchivo || id;
@@ -430,7 +502,7 @@ document.addEventListener('click', async event => {
   const confirmado = await UI.confirmar({
     titulo: '¿Eliminar esta planilla?',
     texto: `Se eliminará «${nombre}». Esta acción no se puede deshacer.`,
-    nota: 'La planilla dejará de aparecer en el historial.',
+    nota: 'El borrado queda registrado en la bitácora de auditoría, junto con la actividad anterior de la planilla.',
     confirmar: 'Eliminar planilla',
     peligro: true
   });
@@ -439,7 +511,7 @@ document.addEventListener('click', async event => {
   btn.disabled = true;
 
   try {
-    const res = await fetch(`/api/planillas/${encodeURIComponent(id)}`, {
+    const res = await fetch(`${RUTAS.empresa}/${encodeURIComponent(id)}`, {
       method: 'DELETE'
     });
     if (!res.ok) throw await window.ValiaMensajes.errorDeRespuesta(res);
@@ -449,9 +521,41 @@ document.addEventListener('click', async event => {
     renderizar();
     aviso(`Se eliminó la planilla "${nombre}".`, 'success');
   } catch (err) {
-    aviso(window.ValiaMensajes.desdeExcepcion(err), 'error');
-    btn.disabled = false;
+    // 409 PLANILLA_COMPLETADA / INTEGRIDAD_ALTERADA: se muestra el mensaje del servidor
+    // y se recarga, porque el estado de la planilla cambió desde que se pintó la lista.
+    aviso(window.ValiaMensajes.desdeExcepcion(err), err && err.status === 409 ? 'warning' : 'error');
+    if (err && err.status === 409) cargar();
+    else btn.disabled = false;
   }
+});
+
+// ============================================================
+// EXPORTAR CSV (HU-11, solo auditor). Se genera en el navegador
+// con lo que se ve: filtros de estado, organización, integridad,
+// fecha y búsqueda incluidos.
+// ============================================================
+
+const COLUMNAS_CSV = [
+  { titulo: 'Organización', valor: p => p.organizacion },
+  { titulo: 'RUC', valor: p => p.ruc },
+  { titulo: 'Período', valor: p => p.periodo },
+  { titulo: 'Archivo', valor: p => p.nombreArchivo },
+  { titulo: 'Fecha de carga', valor: p => window.ValiaExportar.fechaHora(p.fechaCarga) },
+  { titulo: 'Estado', valor: p => estadoLabel(p.estado).texto },
+  { titulo: 'Integridad', valor: p => window.ValiaIntegridad ? window.ValiaIntegridad.etiqueta(p.integridad) : '' },
+  { titulo: 'Empleados', valor: p => Number(p.totalEmpleados || 0) },
+  { titulo: 'Errores', valor: p => Number(p.totalErrores || 0) },
+  { titulo: 'Anomalías', valor: p => Number(p.totalAnomalias || 0) }
+];
+
+$('exportar-csv').addEventListener('click', () => {
+  if (!esAuditor() || !window.ValiaExportar) return;
+  const filas = filtrar();
+  if (!filas.length) return;
+  const hoy = window.ValiaExportar.fechaHora(new Date().toISOString()).slice(0, 10);
+  const nombre = `VALIA_planillas_${hoy}.csv`;
+  window.ValiaExportar.descargar(window.ValiaExportar.csv(COLUMNAS_CSV, filas), nombre);
+  aviso(`Se exportaron ${filas.length} ${filas.length === 1 ? 'planilla' : 'planillas'} a ${nombre}.`, 'success');
 });
 
 // ============================================================
@@ -486,12 +590,13 @@ function aplicarVistaAuditor() {
   $('hist-rotulo').textContent = 'Consulta transversal';
   $('hist-titulo').firstChild.textContent = 'Planillas de todas las organizaciones';
   $('hist-intro').textContent = 'Consulta el estado, la integridad y la actividad de cada planilla. Tu acceso es de solo lectura.';
-  $('search').placeholder = 'Buscar por archivo, organización o ID…';
-  poblarOrganizaciones();
-  if (todas.length) { actualizarAtencion(); renderizar(); }
+  $('search').placeholder = 'Buscar por archivo, organización, RUC o ID…';
 }
 
-document.addEventListener('valia:user-ready', aplicarVistaAuditor);
-
+// Primero se conoce el rol (auth.js) y después se pide el historial a la ruta que le corresponde.
 UI.esqueletos($('list'), 4, 'fila-esqueleto');
-cargar();
+window.ValiaAuth.listo.then(usuario => {
+  if (!usuario) return; // sin sesión: auth.js ya redirige al inicio de sesión
+  aplicarVistaAuditor();
+  cargar();
+});

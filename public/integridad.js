@@ -91,10 +91,24 @@
     </svg>`;
   }
 
-  /** Indicador compacto para cada tarjeta de "Mis planillas". '' si no aplica. */
-  function htmlCompacto(raw) {
+  // El auditor necesita distinguir "sin verificar" (el backend envía integridad: null
+  // o el filtro SIN_VERIFICAR): se muestra neutro y solo si se pide. No es un tercer
+  // resultado de la verificación, es la ausencia de uno.
+  const SIN_VERIFICAR = {
+    compacto: 'Sin verificar',
+    mensaje: 'VALIA no tiene guardado un resultado de verificación de la huella para esta planilla.'
+  };
+
+  /**
+   * Indicador compacto para cada tarjeta de "Mis planillas". '' si no aplica.
+   * @param {object} [opciones] { sinVerificar: true } pinta un indicador neutro cuando no hay resultado.
+   */
+  function htmlCompacto(raw, opciones) {
     const i = normalizar(raw);
-    if (!i) return '';
+    if (!i) {
+      if (!(opciones && opciones.sinVerificar)) return '';
+      return `<span class="integridad-chip neutro" title="${escapar(SIN_VERIFICAR.mensaje)}">${icono('verificada', 13)}<span>${escapar(SIN_VERIFICAR.compacto)}</span></span>`;
+    }
     const t = TEXTOS[i.estado];
     return `<span class="integridad-chip ${t.clase}" title="${escapar(t.mensaje)}">${icono(i.estado, 13)}<span>${escapar(t.compacto)}</span></span>`;
   }
@@ -134,7 +148,20 @@
     return i ? TEXTOS[i.estado].rol : '';
   }
 
-  const api = { normalizar, htmlCompacto, htmlTarjeta, esAlterada, claseTarjeta, rolTarjeta, TEXTOS };
+  /** Clave para filtros y exportación: 'verificada' | 'alterada' | 'sin_verificar'. */
+  function clave(raw) {
+    const i = normalizar(raw);
+    return i ? i.estado : 'sin_verificar';
+  }
+
+  /** Texto corto para listas y exportación. */
+  function etiqueta(raw) {
+    const i = normalizar(raw);
+    if (!i) return SIN_VERIFICAR.compacto;
+    return i.estado === 'alterada' ? 'Alterada' : 'Verificada';
+  }
+
+  const api = { normalizar, htmlCompacto, htmlTarjeta, esAlterada, claseTarjeta, rolTarjeta, clave, etiqueta, TEXTOS, SIN_VERIFICAR };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api; // pruebas en Node
   global.ValiaIntegridad = api;

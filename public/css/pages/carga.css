@@ -378,6 +378,29 @@
     margin-top: var(--e-4);
   }
 
+  /* Aviso no bloqueante de la planilla completa (p. ej. período faltante) */
+  .resultado-aviso {
+    max-width: 52ch;
+    margin-top: var(--e-3);
+    text-align: left;
+  }
+
+  .resultado-aviso .icono {
+    flex: none;
+    margin-top: 2px;
+  }
+
+  .resultado-aviso strong {
+    display: block;
+    font-weight: 600;
+  }
+
+  .resultado .resultado-aviso p {
+    max-width: none;
+    color: inherit;
+    font-size: var(--t-13);
+  }
+
   /* ---------- Guía lateral ---------- */
   .guia {
     padding: var(--e-2) 0 0;

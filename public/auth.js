@@ -200,7 +200,14 @@ function crearMenuUsuario(usuario) {
   });
 }
 
-window.ValiaAuth = { esAuditor, etiquetaRol, sesionExpirada, avisoSinPermiso, iniciales, ROLES: ROLES_VALIA };
+// ------------------------------------------------------------ sesión lista
+// Las páginas que piden datos esperan a conocer el rol: el auditor consulta
+// /api/auditoria/* y la empresa /api/planillas*; ninguno debe tocar las rutas del otro.
+// Se resuelve con el usuario, o con null si no hay sesión (en ese caso ya se redirige).
+let resolverListo;
+const listo = new Promise(resolver => { resolverListo = resolver; });
+
+window.ValiaAuth = { esAuditor, etiquetaRol, sesionExpirada, avisoSinPermiso, iniciales, listo, ROLES: ROLES_VALIA };
 
 document.addEventListener('DOMContentLoaded', async () => {
   try {
@@ -211,11 +218,14 @@ document.addEventListener('DOMContentLoaded', async () => {
       window.valiaUsuario = data.usuario;
       encaminarPorRol(data.usuario);
       crearMenuUsuario(data.usuario);
+      resolverListo(data.usuario);
       document.dispatchEvent(new CustomEvent('valia:user-ready', {
         detail: data.usuario
       }));
+      return;
     }
   } catch (_) {
     // El wrapper de fetch redirige automáticamente si la sesión expiró.
   }
+  resolverListo(null);
 });

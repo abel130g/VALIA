@@ -55,16 +55,22 @@ const ESTADOS = {
   rechazada: { texto: 'Rechazada', clase: 'error' }
 };
 
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, c => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  }[c]));
-}
-
 function plural(n, uno, varios) { return `${n} ${n === 1 ? uno : varios}`; }
 
 function esAuditor() {
   return !!(window.ValiaAuth && window.ValiaAuth.esAuditor());
+}
+
+// Rutas por rol (PB-11). El auditor lee /api/auditoria/planillas/:id (detalle sin
+// empleados) y su bitácora; la empresa, /api/planillas/:id con los registros.
+// Ninguno de los dos llama a las rutas del otro.
+function rutaDetalle() {
+  const id = encodeURIComponent(planillaId);
+  return esAuditor() ? `/api/auditoria/planillas/${id}` : `/api/planillas/${id}`;
+}
+
+function rutaEventos() {
+  return `${rutaDetalle()}/eventos`;
 }
 
 // ============================================================
@@ -112,18 +118,79 @@ function anomaliaDeFila(fila) {
   return anomaliasCSS().find(v => v.fila === fila);
 }
 
-/** Tasa patronal aplicada al período (PB-19). null si la API aún no la entrega. */
-function tasaPatronal() {
-  const t = planilla.tasaPatronal;
-  if (t === null || t === undefined) return null;
-  const porcentaje = Number(typeof t === 'object' ? t.porcentaje : t);
-  if (!Number.isFinite(porcentaje)) return null;
-  return { porcentaje, vigenteDesde: typeof t === 'object' ? t.vigenteDesde : null };
+/**
+ * Cuota patronal (PB-19). El backend no envía una "tasa de la planilla": cada
+ * verificación por trabajador (`verificacionCSS[i].conceptos`) trae un concepto
+ * `cuotaPatronal` con `tasaPorcentaje` (null si el documento no indica el
+ * período), `declarado`, `calculado` y `estado` (OK | Anomalía | No verificable).
+ * Aquí solo se resume lo que llegó; el frontend no calcula ni decide la tasa.
+ * null = planilla anterior a PB-19 (sin concepto patronal) o vista del auditor.
+ */
+function cuotaPatronal() {
+  const conceptos = (Array.isArray(planilla.verificacionCSS) ? planilla.verificacionCSS : [])
+    .flatMap(v => (v && Array.isArray(v.conceptos) ? v.conceptos : []))
+    .filter(c => c && c.concepto === 'cuotaPatronal');
+  if (conceptos.length === 0) return null;
+
+  const conTasa = conceptos.find(c => c.tasaPorcentaje !== null && c.tasaPorcentaje !== undefined && Number.isFinite(Number(c.tasaPorcentaje)));
+  const contar = estado => conceptos.filter(c => c.estado === estado).length;
+  return {
+    porcentaje: conTasa ? Number(conTasa.tasaPorcentaje) : null,
+    total: conceptos.length,
+    ok: contar('OK'),
+    anomalias: contar('Anomalía'),
+    noVerificables: contar('No verificable'),
+    sinDeclarar: conceptos.filter(c => c.declarado === null || c.declarado === undefined).length
+  };
+}
+
+function porcentajeLegible(n) {
+  return n.toLocaleString('es-PA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/** Período con el que el backend eligió la tasa: el del documento o, en planillas antiguas, `periodo`. */
+function periodoDeLaTasa() {
+  return planilla.periodoDetectado !== undefined ? planilla.periodoDetectado : planilla.periodo;
+}
+
+function problemasDePlanilla() {
+  return (Array.isArray(planilla.problemasPlanilla) ? planilla.problemasPlanilla : [])
+    .filter(p => p && typeof p.mensaje === 'string' && p.mensaje.trim());
+}
+
+function tamanoLegible(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n < 0) return '—';
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toLocaleString('es', { maximumFractionDigits: 1 })} MB`;
+  if (n >= 1024) return `${(n / 1024).toLocaleString('es', { maximumFractionDigits: 1 })} KB`;
+  return `${n} bytes`;
 }
 
 // ============================================================
 // RENDER
 // ============================================================
+
+/** Chip construido con nodos: el texto del servidor nunca se interpreta como HTML. */
+function chip(clase, texto, icono, titulo) {
+  const el = document.createElement('span');
+  el.className = `chip ${clase}`;
+  if (icono) el.appendChild(UI.nodoIcono(icono));
+  el.appendChild(document.createTextNode(texto));
+  if (titulo) el.title = titulo;
+  return el;
+}
+
+function chipCuotaPatronal() {
+  const cp = cuotaPatronal();
+  if (!cp) return null;
+  if (cp.porcentaje === null) {
+    return chip('plano', 'Cuota patronal no verificable', 'porcentaje',
+      'El documento no indica su período: sin él no se sabe qué tasa patronal aplica.');
+  }
+  const periodo = periodoDeLaTasa();
+  return chip('info', `Cuota patronal ${porcentajeLegible(cp.porcentaje)} %`, 'porcentaje',
+    periodo ? `Tasa patronal vigente para el período ${periodo}.` : 'Tasa patronal aplicada por VALIA.');
+}
 
 function renderizarMeta() {
   $('rev-titulo').textContent = planilla.nombreArchivo;
@@ -131,21 +198,132 @@ function renderizarMeta() {
   const est = ESTADOS[planilla.estado] || { texto: planilla.estado || 'Sin estado', clase: '' };
   const e = totalErrores();
   const a = totalAnomalias();
-  const tasa = tasaPatronal();
-  const tituloTasa = tasa && tasa.vigenteDesde
-    ? `Tasa vigente desde ${tasa.vigenteDesde}, aplicada al período ${planilla.periodo}.`
-    : tasa ? `Tasa patronal aplicada al período ${planilla.periodo}.` : '';
+  const auditor = esAuditor();
 
-  $('rev-meta').innerHTML = `
-    <span class="chip estado ${est.clase}">${escapeHtml(est.texto)}</span>
-    <span class="chip plano">${UI.icono('edificio')}${escapeHtml(planilla.nombreEmpresa)}</span>
-    <span class="chip plano">Período ${escapeHtml(planilla.periodo)}</span>
-    <span class="chip plano">${plural(Number(planilla.totalEmpleados || 0), 'empleado', 'empleados')}</span>
-    ${tasa ? `<span class="chip info" title="${escapeHtml(tituloTasa)}">${UI.icono('porcentaje')}Cuota patronal ${escapeHtml(tasa.porcentaje.toLocaleString('es-PA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))} %</span>` : ''}
-    ${e > 0 ? `<span class="chip warning">${plural(e, 'error de datos', 'errores de datos')}</span>` : ''}
-    ${a > 0 ? `<span class="chip warning">${plural(a, 'anomalía CSS', 'anomalías CSS')}</span>` : ''}
-    ${e === 0 && a === 0 ? `<span class="chip success">Sin errores ni anomalías</span>` : ''}
-  `;
+  const chips = [
+    chip(`estado ${est.clase}`, est.texto),
+    chip('plano', (auditor ? planilla.organizacion : planilla.nombreEmpresa) || 'Organización', 'edificio'),
+    auditor && planilla.ruc ? chip('plano', `RUC ${planilla.ruc}`) : null,
+    chip('plano', `Período ${planilla.periodo || 'sin indicar'}`),
+    chip('plano', plural(Number(planilla.totalEmpleados || 0), 'empleado', 'empleados')),
+    auditor ? null : chipCuotaPatronal(),
+    e > 0 ? chip('warning', plural(e, 'error de datos', 'errores de datos')) : null,
+    a > 0 ? chip('warning', plural(a, 'anomalía CSS', 'anomalías CSS')) : null,
+    e === 0 && a === 0 ? chip('success', 'Sin errores ni anomalías') : null
+  ];
+  $('rev-meta').replaceChildren(...chips.filter(Boolean));
+}
+
+/**
+ * Avisos no bloqueantes de la planilla completa (empresa):
+ *  - `problemasPlanilla` del backend (hoy: el período que falta).
+ *  - Por qué la cuota patronal quedó "No verificable", si no lo explica ya un problema.
+ */
+function renderizarAvisosPlanilla() {
+  const caja = $('avisos-planilla');
+  const avisos = [];
+  const problemas = problemasDePlanilla();
+  for (const p of problemas) avisos.push({ clase: 'warning', texto: p.mensaje.trim() });
+
+  const cp = cuotaPatronal();
+  const yaExplicado = problemas.some(p => p.campo === 'periodo');
+  if (cp && cp.noVerificables > 0 && !yaExplicado) {
+    if (cp.porcentaje === null) {
+      // Puede pasar con un período visible: en CSV/Excel el sistema lo completa, pero la
+      // tasa solo se elige con el período que trae el documento (periodoDetectado).
+      avisos.push({ clase: '', texto: 'La cuota patronal no se pudo verificar: el documento no indica su período, y VALIA solo elige la tasa patronal con el período que trae el propio documento.' });
+    } else if (cp.sinDeclarar > 0) {
+      avisos.push({
+        clase: '',
+        texto: cp.sinDeclarar === cp.total
+          ? `La planilla no declara la cuota patronal de los trabajadores. Se calculó con la tasa de ${porcentajeLegible(cp.porcentaje)} %, pero no hay un monto declarado con qué compararla.`
+          : `${plural(cp.sinDeclarar, 'trabajador no tiene', 'trabajadores no tienen')} cuota patronal declarada: no se pudo comparar con la tasa de ${porcentajeLegible(cp.porcentaje)} %.`
+      });
+    }
+  }
+
+  caja.replaceChildren(...avisos.map(a => {
+    const el = document.createElement('p');
+    el.className = `aviso ${a.clase}`.trim();
+    el.setAttribute('role', 'note');
+    const texto = document.createElement('span');
+    texto.textContent = a.texto;
+    el.append(UI.nodoIcono(a.clase ? 'alerta' : 'info', 's'), texto);
+    return el;
+  }));
+  caja.hidden = avisos.length === 0;
+}
+
+// ============================================================
+// FICHA DEL AUDITOR (GET /api/auditoria/planillas/:id)
+// Solo lectura y sin empleados: datos de la carga, totales y
+// errores por fila/campo/mensaje (el backend no envía el valor).
+// ============================================================
+
+function dato(titulo, valor, detalle) {
+  const fila = document.createElement('div');
+  const dt = document.createElement('dt');
+  dt.textContent = titulo;
+  const dd = document.createElement('dd');
+  dd.textContent = valor === null || valor === undefined || valor === '' ? '—' : String(valor);
+  if (detalle) {
+    const small = document.createElement('small');
+    small.textContent = detalle;
+    dd.appendChild(small);
+  }
+  fila.append(dt, dd);
+  return fila;
+}
+
+function renderizarFicha() {
+  const Integridad = window.ValiaIntegridad;
+  const est = ESTADOS[planilla.estado] || { texto: planilla.estado || 'Sin estado' };
+  const integridad = Integridad ? Integridad.normalizar(planilla.integridad) : null;
+  const numero = v => (v === null || v === undefined ? null : Number(v).toLocaleString('es-PA'));
+
+  $('ficha-datos').replaceChildren(
+    dato('Organización', planilla.organizacion),
+    dato('RUC', planilla.ruc),
+    dato('Período', planilla.periodo),
+    dato('Archivo', planilla.nombreArchivo),
+    dato('Formato', planilla.formato ? String(planilla.formato).toUpperCase() : null),
+    dato('Tamaño', tamanoLegible(planilla.tamanoBytes)),
+    dato('Cargada', UI.fechaCompleta(planilla.fechaCarga), UI.haceCuanto(planilla.fechaCarga)),
+    dato('Última actualización', UI.fechaCompleta(planilla.fechaActualizacion)),
+    dato('Subida por', planilla.subidoPor),
+    dato('Estado', est.texto),
+    dato('Integridad', Integridad ? Integridad.etiqueta(planilla.integridad) : null,
+      integridad && integridad.verificadaEn ? `Verificada el ${UI.fechaCompleta(integridad.verificadaEn)}` : ''),
+    dato('Empleados', numero(planilla.totalEmpleados)),
+    dato('Registros válidos', numero(planilla.registrosValidos)),
+    dato('Registros con error', numero(planilla.registrosConError)),
+    dato('Errores de datos', numero(totalErrores())),
+    dato('Anomalías de cálculo CSS', numero(totalAnomalias()))
+  );
+  $('ficha-auditor').hidden = false;
+
+  const errores = (Array.isArray(planilla.errores) ? planilla.errores : [])
+    .slice()
+    .sort((x, y) => (Number(x.fila) || 0) - (Number(y.fila) || 0));
+  const etiquetas = Traza ? Traza.ETIQUETAS_CAMPO : {};
+  $('ficha-errores-cuerpo').replaceChildren(...errores.map(err => {
+    const tr = document.createElement('tr');
+    const celdas = [
+      Number.isFinite(Number(err.fila)) && err.fila !== null ? `Fila ${Number(err.fila)}` : '—',
+      (err.campo && (etiquetas[err.campo] || err.campo)) || '—',
+      err.mensaje || 'Error sin descripción.'
+    ];
+    for (const valor of celdas) {
+      const td = document.createElement('td');
+      td.textContent = valor;
+      tr.appendChild(td);
+    }
+    return tr;
+  }));
+  $('ficha-errores-sub').textContent = errores.length
+    ? `${plural(errores.length, 'error registrado', 'errores registrados')} al procesar el archivo.`
+    : '';
+  $('ficha-errores').hidden = errores.length === 0;
 }
 
 function renderizarIntegridad() {
@@ -208,7 +386,10 @@ function renderizarResumen() {
   const a = totalAnomalias();
   const esCompletada = planilla.estado === 'completada';
   const auditor = esAuditor();
-  const empleadosConErrores = planilla.empleados.filter((_, i) => erroresDeEmpleado(i).length > 0).length;
+  // El detalle del auditor no trae empleados: usa el conteo que calcula el backend.
+  const empleadosConErrores = auditor
+    ? Number(planilla.registrosConError ?? new Set((planilla.errores || []).map(x => x.fila)).size)
+    : planilla.empleados.filter((_, i) => erroresDeEmpleado(i).length > 0).length;
 
   resumenEl.hidden = false;
   const titulo = document.createElement('strong');
@@ -217,8 +398,10 @@ function renderizarResumen() {
 
   if (estaAlterada()) {
     tono = 'error';
-    titulo.textContent = 'Acciones bloqueadas por seguridad';
-    detalle.textContent = 'El archivo original no coincide con su huella digital. No se puede editar ni descargar; vuelve a cargar el archivo original.';
+    titulo.textContent = auditor ? 'Alteración detectada en el archivo original' : 'Acciones bloqueadas por seguridad';
+    detalle.textContent = auditor
+      ? 'El archivo original no coincide con su huella digital. La organización no puede editar, descargar ni eliminar esta planilla.'
+      : 'El archivo original no coincide con su huella digital. No se puede editar ni descargar; vuelve a cargar el archivo original.';
   } else if (e > 0 || a > 0) {
     tono = 'warning';
     const partes = [];
@@ -586,8 +769,17 @@ function renderizarTodo() {
   renderizarMeta();
   renderizarIntegridad();
   renderizarResumen();
-  renderizarAnomalias();
   renderizarBotones();
+  if (esAuditor()) {
+    // Vista de auditoría: ficha + errores; sin tabla de empleados ni edición.
+    $('tabla-tarjeta').hidden = true;
+    $('anomalias').hidden = true;
+    $('avisos-planilla').hidden = true;
+    renderizarFicha();
+    return;
+  }
+  renderizarAvisosPlanilla();
+  renderizarAnomalias();
   actualizarTabla();
 }
 
@@ -602,13 +794,13 @@ async function pedirJSON(url, opciones) {
 }
 
 async function recargarPlanilla() {
-  const data = await pedirJSON(`/api/planillas/${encodeURIComponent(planillaId)}`);
+  const data = await pedirJSON(rutaDetalle());
   actualizarPlanilla(data.planilla);
 }
 
 async function cargarEventos() {
   try {
-    const data = await pedirJSON(`/api/planillas/${encodeURIComponent(planillaId)}/eventos`);
+    const data = await pedirJSON(rutaEventos());
     eventos = Array.isArray(data.eventos) ? data.eventos : [];
     renderizarTrazabilidad();
   } catch {
@@ -715,6 +907,7 @@ function abrirEditor(td, indice, col) {
       renderizarMeta();
       renderizarIntegridad();
       renderizarResumen();
+      renderizarAvisosPlanilla();
       renderizarAnomalias();
       renderizarBotones();
       pintarCelda(td, indice, col, true);
@@ -817,11 +1010,6 @@ $('trazabilidad').addEventListener('click', e => {
   if (btn) btn.focus();
 });
 
-// El modo auditor puede confirmarse después de pintar: se vuelve a aplicar.
-document.addEventListener('valia:user-ready', () => {
-  if (planilla && esAuditor()) renderizarTodo();
-});
-
 function mostrarError(mensaje) {
   $('loading').hidden = true;
   $('error').hidden = false;
@@ -846,12 +1034,16 @@ async function cargar() {
     }
   } catch { /* sin almacenamiento */ }
 
+  // La ruta depende del rol: se espera a conocerlo antes de pedir nada.
+  const usuario = await window.ValiaAuth.listo;
+  if (!usuario) return; // sin sesión: auth.js ya redirige
+
   try {
     await recargarPlanilla();
     $('loading').hidden = true;
     $('content').hidden = false;
     document.querySelector('.rev-rejilla').hidden = false;
-    construirTabla();
+    if (!esAuditor()) construirTabla();
     renderizarTodo();
     cargarEventos();
   } catch (err) {

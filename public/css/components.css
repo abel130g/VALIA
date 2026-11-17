@@ -276,6 +276,10 @@
     color: var(--peligro);
   }
 
+  .integridad-chip.neutro {
+    color: var(--texto-3);
+  }
+
   /* ---------- Tipo de archivo ---------- */
   .archivo-tipo {
     display: grid;

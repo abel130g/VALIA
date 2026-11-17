@@ -193,7 +193,44 @@ function enlace(texto, href, clase) {
   return a;
 }
 
-function pintarResultado({ tipo, titulo, texto, dato, acciones }) {
+/**
+ * Problemas de la planilla entera (PB-19 / HU-02; hoy, el período que falta en un PDF).
+ * No bloquean la descarga: se avisan sin cambiar el resultado.
+ * - 422: el JSON trae `problemasPlanilla: [{ campo, mensaje }]`.
+ * - Descarga directa: solo llega la cantidad en la cabecera X-Problemas-Planilla.
+ */
+function avisoProblemas(problemas, cantidad) {
+  const lista = Array.isArray(problemas)
+    ? problemas.filter(p => p && typeof p.mensaje === 'string' && p.mensaje.trim())
+    : [];
+  const n = lista.length || Number(cantidad) || 0;
+  if (n <= 0) return null;
+
+  const caja = document.createElement('div');
+  caja.className = 'aviso warning resultado-aviso';
+  caja.setAttribute('role', 'note');
+  const cuerpo = document.createElement('div');
+  const titulo = document.createElement('strong');
+  titulo.textContent = n === 1 ? 'Un aviso sobre la planilla completa' : `${n} avisos sobre la planilla completa`;
+  cuerpo.appendChild(titulo);
+
+  if (lista.length) {
+    for (const p of lista) {
+      const linea = document.createElement('p');
+      linea.textContent = p.mensaje.trim(); // texto del servidor, siempre como texto
+      cuerpo.appendChild(linea);
+    }
+  } else {
+    const linea = document.createElement('p');
+    linea.textContent = 'Por ejemplo, el documento no indica el período, y sin él no se puede verificar la cuota patronal. No impide la descarga; consulta el detalle en la planilla.';
+    cuerpo.appendChild(linea);
+  }
+
+  caja.append(UI.nodoIcono('alerta'), cuerpo);
+  return caja;
+}
+
+function pintarResultado({ tipo, titulo, texto, dato, acciones, avisoExtra }) {
   const caja = $('resultado');
   caja.className = `resultado ${tipo}`;
   caja.replaceChildren();
@@ -215,6 +252,8 @@ function pintarResultado({ tipo, titulo, texto, dato, acciones }) {
     d.textContent = dato;
     caja.appendChild(d);
   }
+
+  if (avisoExtra) caja.appendChild(avisoExtra);
 
   const fila = document.createElement('div');
   fila.className = 'resultado-acciones';
@@ -285,16 +324,19 @@ $('upload-form').addEventListener('submit', async event => {
         ir.textContent = 'Ir a la revisión';
         ir.addEventListener('click', () => irARevision(data.id, archivo.name));
 
+        const avisoExtra = avisoProblemas(data.problemasPlanilla);
         pintarResultado({
           tipo: 'revisar',
           titulo: 'Planilla recibida',
           texto: `Encontramos ${partes.join(' y ') || 'puntos por revisar'}. Te llevamos al panel de revisión…`,
           dato: archivo.name,
-          acciones: [ir]
+          acciones: [ir],
+          avisoExtra
         });
         clearSelection();
 
-        setTimeout(() => irARevision(data.id, archivo.name), 1800);
+        // Con avisos de planilla se da más tiempo para leerlos (la revisión también los muestra).
+        setTimeout(() => irARevision(data.id, archivo.name), avisoExtra ? 4500 : 1800);
         return;
       }
 
@@ -327,7 +369,8 @@ $('upload-form').addEventListener('submit', async event => {
       titulo: 'Planilla validada sin errores',
       texto: `Descarga iniciada. Quedó registrada en «Mis planillas»${planillaId ? ` (ID ${planillaId.slice(0, 8)}…)` : ''}.`,
       dato: filename,
-      acciones
+      acciones,
+      avisoExtra: avisoProblemas(null, xhr.getResponseHeader('X-Problemas-Planilla'))
     });
 
     clearSelection();

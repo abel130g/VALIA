@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
   <meta name="theme-color" content="#0a2740" />
-  <meta name="description" content="Revisión, corrección y descarga de una planilla en VALIA." />
+  <meta name="description" content="Revisión, corrección y descarga de una planilla en VALIA. Para el auditor, consulta de solo lectura." />
   <title>Revisión de planilla · VALIA</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
   <link rel="preload" href="assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
@@ -103,9 +103,37 @@
 
         <div class="rev-rejilla">
           <section class="rev-principal" aria-label="Registros de la planilla">
+            <div id="avisos-planilla" class="avisos-planilla" hidden></div>
             <ul id="anomalias" class="anomalias" aria-label="Anomalías de cálculo CSS" hidden></ul>
 
-            <div class="tarjeta tabla-tarjeta">
+            <section id="ficha-auditor" class="tarjeta ficha" aria-labelledby="ficha-titulo" hidden>
+              <div class="ficha-cabecera">
+                <h2 id="ficha-titulo">Datos de la planilla</h2>
+                <p class="ficha-sub">Vista de auditoría: totales y errores por fila, sin los datos de los trabajadores.</p>
+              </div>
+              <dl id="ficha-datos" class="ficha-datos"></dl>
+            </section>
+
+            <section id="ficha-errores" class="tarjeta ficha" aria-labelledby="ficha-errores-titulo" hidden>
+              <div class="ficha-cabecera">
+                <h2 id="ficha-errores-titulo">Errores de procesamiento</h2>
+                <p id="ficha-errores-sub" class="ficha-sub"></p>
+              </div>
+              <div class="ficha-tabla">
+                <table class="tabla-datos">
+                  <thead>
+                    <tr>
+                      <th scope="col">Fila</th>
+                      <th scope="col">Campo</th>
+                      <th scope="col">Mensaje</th>
+                    </tr>
+                  </thead>
+                  <tbody id="ficha-errores-cuerpo"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <div id="tabla-tarjeta" class="tarjeta tabla-tarjeta">
               <div class="tabla-wrapper" id="tabla-wrapper">
                 <table id="tabla" class="tabla-excel"></table>
               </div>

@@ -1,154 +1,199 @@
-# VALIA · Contrato de API que espera el frontend (Sprint 7)
+# VALIA · Contrato de API que usa el frontend (Sprint 7)
 
-> Estado: **propuesta del frontend, pendiente de validar con Backend y Seguridad.**
-> Fecha: 2026-11-16 · Historias: PB-11, PB-12, PB-19 (y base para PB-18, Sprint 9)
+> Estado: **adaptado al backend real** fusionado desde `main` (PB-11, PB-12, PB-19).
+> Fecha: 2026-11-17 · Fuente de verdad: `src/server.ts`, `src/routes/auditoria.ts`, `src/repositories/auditoriaRepository.ts`, `src/repositories/eventoRepository.ts`, `src/service/calculosCSS.ts`, `src/service/planillaService.ts`.
 
-El frontend del Sprint 7 ya está escrito contra este contrato. Nada de lo que sigue existe todavía en `src/server.ts`: son los nombres y formas que el frontend asumió. Si Backend decide otros, se cambian en los archivos indicados en cada sección.
+La primera versión de este documento (2026-11-16) era una propuesta del frontend escrita contra un servidor simulado. Este documento describe lo que el frontend consume **hoy** del backend real, qué cambió respecto a aquella propuesta y qué sigue faltando del lado de Backend. El frontend no modifica `src/`: lo que falta se deja degradar con elegancia y se anota en la sección 6.
 
-Regla común: **todo lo nuevo es opcional para el frontend.** Si un campo o endpoint no llega, la interfaz no muestra esa pieza y el resto sigue funcionando igual que en el Sprint 6.
+Regla común: si un campo opcional no llega, la interfaz no muestra esa pieza y el resto sigue funcionando.
 
 ---
 
-## 1. PB-11 · Rol auditor (solo lectura)
+## 1. Rutas por rol
 
-### 1.1 Identificación del rol
+`GET /api/auth/me` devuelve `usuario.roles`. `public/auth.js` expone `ValiaAuth.listo` (promesa con el usuario) y las páginas **esperan el rol antes de pedir datos**, para que cada rol use solo sus rutas:
 
-`GET /api/auth/me` y `POST /api/auth/login` ya devuelven `usuario.roles`. El frontend activa el modo auditor cuando la lista incluye `AUDITOR_CSS`.
+| Rol | Rutas que usa el frontend | Rutas que nunca llama |
+|---|---|---|
+| Empresa (`ELABORADOR_EMPRESA`, `ADMIN_EMPRESA`) | `/api/planillas*` | `/api/auditoria/*` (403) |
+| Auditor (`AUDITOR_CSS`) | `/api/auditoria/*` (solo `GET`) | `/api/planillas*` (403) |
 
-| Efecto en la interfaz | Archivo |
+`bitacora.html` redirige al historial a quien no es auditor y no llega a pedir eventos; `index.html` (carga) redirige al auditor.
+
+---
+
+## 2. PB-11 · Auditor
+
+### 2.1 Historial transversal — `public/dashboard.js`
+
+`GET /api/auditoria/organizaciones`
+
+```json
+{ "exitoso": true, "organizaciones": [
+  { "id": "7f17dca6-…", "tipo": "EMPRESA", "razonSocial": "Tecnología Istmeña, S.A.", "ruc": "155699999-2-2026", "estado": "ACTIVA", "totalPlanillas": 3 }
+] }
+```
+
+`GET /api/auditoria/planillas` (sin parámetros: lista completa)
+
+```json
+{ "exitoso": true, "total": 1, "planillas": [
+  { "id": "…", "organizacionId": "…", "organizacion": "Tecnología Istmeña, S.A.", "ruc": "155699999-2-2026",
+    "periodo": "2026-10", "nombreArchivo": "planilla_octubre.csv", "formato": "csv",
+    "fechaCarga": "2026-11-16T14:36:28.434Z", "estado": "completada",
+    "totalEmpleados": 6, "totalErrores": 0, "totalAnomalias": 0,
+    "integridad": { "estado": "VERIFICADA", "verificadaEn": "…" } }
+] }
+```
+
+- El selector de organización se llena con `/organizaciones` (incluye las que no tienen planillas, con su cantidad) y filtra por `organizacionId`.
+- Integridad: "Integridad verificada", "Alteración detectada" y **"Sin verificar"** (`integridad: null`; equivale al filtro `SIN_VERIFICAR` del backend). En la lista se muestra un indicador neutro "Sin verificar".
+- Los filtros (estado, organización, integridad, fechas, búsqueda) se aplican **en el navegador** sobre la lista completa, para que las cifras por estado y el "N de M planillas" sigan siendo exactos. El backend acepta los mismos filtros como parámetros (`organizacionId`, `estado`, `integridad`, `desde`, `hasta`); se usarán si el volumen lo exige.
+- El listado no trae `subidoPor` ni `nombreEmpresa`: la fila del auditor muestra organización · RUC · período · empleados y el formato.
+- Sin acciones de descarga ni de eliminación: solo "Consultar".
+
+### 2.2 Detalle de solo lectura — `public/revision.js` (modo auditor)
+
+`GET /api/auditoria/planillas/:id` (detalle **sin empleados**; reverifica la integridad con actor SISTEMA)
+
+```json
+{ "exitoso": true, "planilla": {
+  "id": "…", "organizacionId": "…", "organizacion": "…", "ruc": "…", "periodo": "2026-11",
+  "nombreArchivo": "planilla_noviembre.csv", "formato": "csv", "tamanoBytes": 77,
+  "fechaCarga": "…", "fechaActualizacion": "…", "estado": "pendiente", "subidoPor": "Carlos Martínez",
+  "totalEmpleados": 6, "registrosValidos": 5, "registrosConError": 1, "totalErrores": 1, "totalAnomalias": 0,
+  "errores": [ { "fila": 3, "campo": "numeroSeguroSocial", "mensaje": "El NSS debe tener entre 8 y 10 dígitos numéricos." } ],
+  "integridad": { "estado": "VERIFICADA", "verificadaEn": "…" } } }
+```
+
+Se reutiliza `revision.html`: para el auditor se ocultan la tabla de empleados, la navegación de errores, las anomalías y todas las acciones, y se muestran una ficha de datos (organización, RUC, período, archivo, formato, tamaño, fechas, quién la subió, estado, integridad, totales) y la tabla "Errores de procesamiento" (fila, campo con nombre legible, mensaje). La actividad sale de `GET /api/auditoria/planillas/:id/eventos` (ver §3).
+
+### 2.3 Bitácora del sistema — `public/bitacora.js`
+
+`GET /api/auditoria/eventos?organizacionId&tipoEvento&desde&hasta&limite`
+
+- Organización, tipo de evento y fechas (`AAAA-MM-DD`, días de Panamá) se envían **al servidor**, así el límite se aplica sobre lo filtrado. La búsqueda de texto es local.
+- `limite` se envía explícito (200, el valor por defecto del backend). Si llegan 200 eventos, la página avisa que puede haber más y sugiere acotar.
+- Un filtro inválido devuelve `400` con `mensaje`: se muestra "Revisa los filtros." con ese mensaje.
+- Columnas: fecha, evento, planilla (nombre del archivo e ID), organización y actor (nombre y rol).
+- Eventos de planillas borradas (`planilla_existe: false`): insignia "Eliminada" y **sin enlace** al detalle.
+- El nombre del archivo solo viene en `metadata.nombreArchivo` de `PLANILLA_CARGADA`, `PLANILLA_REEMPLAZADA` y `PLANILLA_ELIMINADA`; para los demás eventos se completa con el de otro evento de la misma planilla cargado en la página. Si no hay ninguno se muestra "Planilla" con el ID.
+
+### 2.4 Huella SHA-256
+
+`armarIntegridad` (`src/service/integridadService.ts`) devuelve solo `{ estado, verificadaEn }`: **no hay `huella`** en ninguna respuesta. El bloque de huella con copiar de la revisión sigue preparado (`renderizarHuella`, acepta `huella` o `huellaSha256` de 64 hex) y hoy no se muestra. La línea de tiempo nunca pinta la huella ni los prefijos de 8 caracteres que llegan en `metadata` de `INTEGRIDAD_*` y `PLANILLA_ELIMINADA` (prueba `FE-S7-06`).
+
+---
+
+## 3. PB-12 · Eventos
+
+### 3.1 Dos formas, un solo intérprete
+
+Ambas rutas devuelven filas en **snake_case**:
+
+| Campo | Empresa `GET /api/planillas/:id/eventos` | Auditor `/api/auditoria/…/eventos` |
+|---|---|---|
+| `id`, `tipo_evento`, `descripcion`, `fecha_evento`, `tipo_actor`, `metadata`, `usuario_nombres`, `usuario_apellidos` | Sí | Sí |
+| `planilla_id`, `planilla_existe`, `organizacion_id`, `organizacion` | No | Sí |
+| `rol_snapshot`, `estado_anterior`, `estado_nuevo`, `ip`, `user_agent` | No | Sí |
+
+`GET /api/auditoria/planillas/:id/eventos` responde además `planillaExiste` en la raíz. Las dos formas se interpretan solo en `public/trazabilidad.js` (`ValiaTrazabilidad.normalizar`), que añade `planillaId`, `planillaExiste` (`true`/`false`/`null`), `organizacion`, `archivo` y `rol` (etiqueta legible de `rol_snapshot`, que puede traer varios roles separados por coma). También acepta camelCase por robustez. Nunca se muestran `ip`, `user_agent` ni valores corregidos (el backend ya quita `nuevoValor` en la ruta del auditor).
+
+### 3.2 Tipos de evento
+
+| `tipo_evento` | Texto en la interfaz |
 |---|---|
-| Franja "Modo auditor · solo lectura", menú con "Planillas" y "Bitácora" | `public/auth.js` |
-| Se ocultan cargar, editar, marcar corregida, descargar y eliminar | `public/css/layout.css` (`[data-solo-edicion]`), `public/revision.js`, `public/dashboard.js` |
-| `index.html` redirige al historial; `bitacora.html` redirige a quien no es auditor | `public/auth.js` |
+| `PLANILLA_CARGADA`, `PLANILLA_REEMPLAZADA`, `CAMPO_CORREGIDO`, `PLANILLA_CORREGIDA`, `INTEGRIDAD_VERIFICADA`, `INTEGRIDAD_ALTERADA` | Sin cambios desde el Sprint 6 |
+| `ARCHIVO_DESCARGADO` | "Excel SIPE descargado". Con `metadata.origen = "carga_inicial"` se indica que se generó en la misma carga; con `"descarga"`, que fue una descarga posterior. |
+| `PLANILLA_ELIMINADA` | "Planilla eliminada". `metadata.motivo`: `"eliminacion"` o `"reemplazo"` (se explica cada caso). |
+| `CAMBIO_ESTADO` | No se muestra (el estado actual ya está en la cabecera). |
+| Otro | "Actividad registrada" (prueba `FE-S7-05`). |
 
-Esto es **solo presentación**. El backend debe rechazar con `403` cualquier `POST`, `PATCH` o `DELETE` de un auditor; el frontend ya muestra un aviso ante un `403`.
+`ARCHIVO_ORIGINAL_DESCARGADO` (propuesto por el frontend) **no existe** en el backend; se conserva en el catálogo sin efecto.
 
-Decisión que necesita Backend: hoy `ROLES_PLANILLAS` protege todo `/api/planillas`. El auditor necesita `GET` sobre esas rutas y nada más.
+### 3.3 Eliminar planilla (empresa) — `public/dashboard.js`
 
-### 1.2 Consulta transversal de planillas
+`DELETE /api/planillas/:id`
 
-`GET /api/planillas` — para el auditor devuelve las planillas de **todas** las organizaciones. Mismo formato de hoy, más un campo:
+- `409 { codigo: "PLANILLA_COMPLETADA", mensaje }`: no se puede borrar una planilla completada.
+- `409 { codigo: "INTEGRIDAD_ALTERADA", mensaje }`: no se puede borrar una planilla con integridad alterada.
+- El borrado se registra como `PLANILLA_ELIMINADA` en la misma transacción y la migración 009 conserva los eventos anteriores.
 
-| Campo | Tipo | Uso |
+En la interfaz: el botón de eliminar **no se ofrece** en planillas completadas ni alteradas; si aun así llega un 409 (la planilla cambió mientras la lista estaba abierta) se muestra el `mensaje` del servidor y se recarga el historial. Se restauraron los textos que se habían suavizado: el diálogo dice que el borrado queda registrado en la bitácora, la bitácora dice que los eventos se conservan aunque la planilla se elimine, y el detalle de `PLANILLA_ELIMINADA` dice que la actividad anterior se conserva.
+
+La franja del auditor **no** afirma que sus consultas quedan registradas: el backend lo dejó para S9.
+
+---
+
+## 4. PB-19 · Cuota patronal y problemas de la planilla
+
+### 4.1 Verificación por trabajador — `public/revision.js`
+
+No existe un campo `tasaPatronal` en la planilla (lo suponía la propuesta). Cada elemento de `verificacionCSS` trae:
+
+```json
+{ "fila": 2, "estado": "No verificable", "mensajes": [], "baseCotizable": 1450,
+  "conceptos": [
+    { "concepto": "seguroSocial",    "tasaPorcentaje": 9.75,  "declarado": null, "calculado": 141.38, "diferencia": null, "estado": "No verificable" },
+    { "concepto": "seguroEducativo", "tasaPorcentaje": 1.25,  "declarado": null, "calculado": 18.13,  "diferencia": null, "estado": "No verificable" },
+    { "concepto": "cuotaPatronal",   "tasaPorcentaje": null,  "declarado": null, "calculado": null,   "diferencia": null, "estado": "No verificable" }
+  ] }
+```
+
+- `tasaPorcentaje` de `cuotaPatronal` es `13.25`, `14.25` o `15.25` según el período del documento (`TASAS_PATRONALES`), o `null` si el documento no trae período.
+- El frontend resume el concepto `cuotaPatronal` de todos los trabajadores:
+  - con tasa: chip "Cuota patronal 13,25 %" (período al pasar el cursor);
+  - sin tasa: chip "Cuota patronal no verificable" y un aviso que explica por qué;
+  - con tasa pero sin monto declarado: aviso de que no hay con qué comparar.
+- Planillas anteriores a PB-19 no traen el concepto: no se muestra nada.
+- Las anomalías siguen saliendo de `mensajes`, que para la cuota patronal ya incluyen "tasa vigente en AAAA-MM".
+
+### 4.2 `problemasPlanilla` y `periodoDetectado`
+
+- `POST /api/planillas` con `422` trae `problemasPlanilla: [{ campo, mensaje }]`; con descarga directa (`200`, Excel) solo llega la cantidad en la cabecera `X-Problemas-Planilla`. `public/app.js` muestra un aviso no bloqueante en el resultado de la carga en ambos casos.
+- `GET /api/planillas/:id` trae `problemasPlanilla` (recalculado desde el período guardado) y, en planillas nuevas, `periodoDetectado`. La revisión muestra cada problema como aviso no bloqueante.
+
+---
+
+## 5. HU-11 · Exportar reporte
+
+El backend no tiene endpoint de exportación. El auditor tiene en el historial el botón **"Exportar CSV"**, que genera el archivo en el navegador (`public/exportar.js`) con las planillas visibles tras los filtros:
+
+- Columnas: Organización, RUC, Período, Archivo, Fecha de carga (`AAAA-MM-DD HH:MM`, hora local), Estado, Integridad, Empleados, Errores, Anomalías.
+- UTF-8 con BOM, separador coma, CRLF, todos los campos entre comillas con comillas internas duplicadas.
+- Celdas que empiezan por `=`, `+`, `-`, `@`, tabulador o retorno se anteponen con `'` (inyección de fórmulas).
+- Descarga con `Blob` y enlace temporal; nombre `VALIA_planillas_AAAA-MM-DD.csv`.
+
+---
+
+## 6. Pendiente de Backend (no bloquea al frontend)
+
+| # | Tema | Estado en el frontend |
 |---|---|---|
-| `organizacion` | texto | Nombre de la organización dueña. Se muestra en cada fila y entra en la búsqueda. |
-
-`GET /api/planillas/:id` y `GET /api/planillas/:id/eventos` — mismas respuestas de hoy, sin filtrar por la organización de la sesión cuando el rol es auditor.
-
-Nota (HU-11): en "Mis planillas" el auditor filtra en el navegador por organización, integridad y fecha de carga sobre lo que devuelve `GET /api/planillas` (`public/dashboard.js`). No requiere parámetros nuevos en el servidor.
-
-### 1.3 Huella SHA-256
-
-Dentro de `integridad`, en la lista y en el detalle, **solo para el auditor**:
-
-```json
-"integridad": {
-  "estado": "VERIFICADA",
-  "verificadaEn": "2026-11-16T09:57:00.000Z",
-  "huella": "bb85fef89bca3e12…"
-}
-```
-
-- `huella`: 64 caracteres hexadecimales. También se acepta el nombre `huellaSha256`.
-- El frontend la muestra agrupada de 4 en 4 con botón de copiar, únicamente si el usuario es auditor y el valor tiene ese formato (`public/revision.js`, `renderizarHuella`).
-- Para los demás roles el backend **no debe enviarla**. La línea de tiempo y el indicador de integridad nunca la pintan (prueba `FE-S7-06`).
-
-A confirmar con Seguridad: si el auditor debe ver la huella original, la actual o ambas. Hoy el frontend muestra una sola.
-
-### 1.4 Bitácora del sistema
-
-`GET /api/auditoria/eventos` — solo auditor (`403` para el resto).
-
-```json
-{
-  "exitoso": true,
-  "eventos": [
-    {
-      "id": 1042,
-      "tipo_evento": "PLANILLA_ELIMINADA",
-      "fecha_evento": "2026-11-15T14:10:00.000Z",
-      "tipo_actor": "USUARIO",
-      "usuario_nombres": "Iveth",
-      "usuario_apellidos": "Santamaría",
-      "metadata": null,
-      "planilla_id": "f0b9c8d7-6666-4a6b-9c1e-000000000006",
-      "nombre_archivo": "planilla_prueba_duplicada.csv",
-      "organizacion": "Agroexportadora Chiricana, S.A.",
-      "planilla_eliminada": true
-    }
-  ]
-}
-```
-
-| Campo | Obligatorio | Nota |
-|---|---|---|
-| `id`, `tipo_evento`, `fecha_evento`, `tipo_actor`, `usuario_nombres`, `usuario_apellidos`, `metadata` | Sí | Igual que en `/api/planillas/:id/eventos`. |
-| `planilla_id`, `nombre_archivo`, `organizacion` | Recomendado | Deben conservarse aunque la planilla se borre (PB-12). |
-| `planilla_eliminada` | Opcional | Si es `true`, el nombre no se enlaza a la revisión. |
-
-- Si responde `404`, la página muestra "La bitácora aún no está disponible" en lugar de un error.
-- **Pendiente:** el frontend filtra y busca en el navegador sobre lo recibido. No hay paginación ni filtros por fecha en el servidor; con volumen real hará falta acordar `?desde=&hasta=&tipo=&pagina=`.
-- Archivo: `public/bitacora.js`.
+| 1 | **Huella SHA-256 para el auditor.** No se expone en ninguna respuesta. | Bloque preparado y oculto. A decidir con Seguridad si se muestra la original, la actual o ambas. |
+| 2 | **Registro de las consultas del auditor** en la bitácora (dejado para S9). | La interfaz no afirma que se registren. |
+| 3 | **Exportación en el servidor** (HU-11): firmada, con más columnas o con registro de quién exportó. | CSV generado en el navegador con lo que ya ve el auditor. |
+| 4 | **Paginación de eventos.** Hay `limite` (máx. 1000) pero no desplazamiento ni cursor. | Se avisa al llegar a 200 y se sugiere acotar con filtros. |
+| 5 | **Filtro por usuario** en la bitácora. | No se ofrece. |
+| 6 | **Nombre del archivo en todos los eventos.** Solo viaja en `metadata` de carga, reemplazo y borrado. | Se completa con otros eventos de la misma planilla. |
+| 7 | **Período en CSV/Excel.** Si el documento no lo trae, `periodo` se completa con el mes actual, `problemasPlanilla` queda vacío y la cuota patronal queda "No verificable" sin un problema que lo explique. | La revisión explica el motivo a partir de `tasaPorcentaje: null`. |
+| 8 | **Detalle de una planilla borrada** para el auditor: `/api/auditoria/planillas/:id` responde 404 aunque sus eventos existan. | En la bitácora no se enlaza al detalle de planillas eliminadas. |
+| 9 | **Página 404** en rutas inexistentes (ruta comodín en `src/server.ts`). | `public/404.html` existe; solo se ve en `/404.html`. |
 
 ---
 
-## 2. PB-12 · Bitácora y eventos nuevos
+## 7. Sin cambios respecto al Sprint 6
 
-Tipos de evento que el frontend ya traduce (`public/trazabilidad.js`, `CATALOGO`):
-
-| `tipo_evento` | Texto en la interfaz | Estado |
-|---|---|---|
-| `PLANILLA_CARGADA`, `PLANILLA_REEMPLAZADA`, `CAMPO_CORREGIDO`, `PLANILLA_CORREGIDA`, `ARCHIVO_DESCARGADO`, `INTEGRIDAD_VERIFICADA`, `INTEGRIDAD_ALTERADA` | Sin cambios | Existen desde el Sprint 6 |
-| `PLANILLA_ELIMINADA` | "Planilla eliminada" | **Nombre propuesto** |
-| `ARCHIVO_ORIGINAL_DESCARGADO` | "Archivo original descargado" | **Nombre propuesto** |
-
-Descarga de la carga inicial (planilla que llega sin errores y se descarga en la misma petición): el frontend la distingue si el evento `ARCHIVO_DESCARGADO` trae en `metadata` **cualquiera** de estas dos formas:
-
-```json
-{ "cargaInicial": true }
-{ "origen": "CARGA_INICIAL" }
-```
-
-Un `tipo_evento` que el frontend no conozca se muestra como "Actividad registrada" y no rompe la vista (prueba `FE-S7-05`). Igual que antes, la interfaz nunca muestra valores corregidos.
-
-Sobre el reemplazo atómico: no cambia nada en el frontend. El evento `PLANILLA_REEMPLAZADA` se sigue mostrando como "Nueva versión cargada".
-
-Hasta que Backend aplique la migración 009 (hoy los eventos se borran en cascada con la planilla), la interfaz ya no afirma que los eventos se conservan al borrar una planilla (bitácora, diálogo de eliminar y detalle de `PLANILLA_ELIMINADA`).
+`PATCH /api/planillas/:id/empleados/:indice`, `POST /api/planillas/:id/marcar-corregida`, `GET /api/planillas/:id/descargar` y `/api/auth/*` se consumen igual. La carga (`POST /api/planillas`) se envía con `XMLHttpRequest` para mostrar el porcentaje real de subida; cuerpo, códigos y cabeceras son los mismos, más `X-Problemas-Planilla`.
 
 ---
 
-## 3. PB-19 · Cuota patronal por período
+## 8. Base para PB-18 (panel de supervisión, Sprint 9)
 
-`GET /api/planillas/:id` puede incluir la tasa que se aplicó al período de la planilla:
-
-```json
-"tasaPatronal": { "porcentaje": 13.25, "vigenteDesde": "2025-03" }
-```
-
-- También se acepta solo el número: `"tasaPatronal": 13.25`.
-- Se muestra como chip "Cuota patronal 13.25 %" en la cabecera de la revisión; `vigenteDesde` aparece al pasar el cursor.
-- Si el campo no llega, no se muestra el chip.
-- El frontend **no calcula ni decide** la tasa: solo muestra la que confirma el backend.
-- Archivo: `public/revision.js` (`tasaPatronal`).
+No hay endpoint propuesto todavía. El sistema visual ya tiene las piezas que usará el panel (franja de cifras, tabla densa, filtros, insignias de estado, exportación CSV). El contrato del panel se define en el Sprint 9 a partir de los datos que Backend pueda agregar por organización y período.
 
 ---
 
-## 4. Sin cambios respecto al Sprint 6
+## 9. Cómo se probó
 
-El resto de la API se consume igual: `POST /api/planillas`, `PATCH /api/planillas/:id/empleados/:indice`, `POST /api/planillas/:id/marcar-corregida`, `GET /api/planillas/:id/descargar`, `DELETE /api/planillas/:id` y `/api/auth/*`.
-
-Una diferencia técnica: la carga (`POST /api/planillas`) ahora se envía con `XMLHttpRequest` en lugar de `fetch`, para mostrar el porcentaje real de subida. El cuerpo (`multipart/form-data`, campo `archivo`), los códigos y las cabeceras `Content-Disposition` y `X-Planilla-Id` que lee el frontend son los mismos.
-
-El frontend no modifica `src/server.ts`. La página `public/404.html` existe, pero el servidor solo la entrega en `/404.html`; mostrarla en rutas inexistentes requiere un cambio de Backend (ruta comodín que responda `404` con ese archivo).
-
----
-
-## 5. Base para PB-18 (panel de supervisión, Sprint 9)
-
-No hay endpoint propuesto todavía. El sistema visual ya tiene las piezas que usará el panel (franja de cifras, tabla densa, filtros, insignias de estado). El contrato del panel se define en el Sprint 9 a partir de los datos que Backend pueda agregar por organización y período.
-
----
-
-## 6. Cómo probarlo sin backend
-
-El servidor de demostración (fuera del repositorio, `VALIA-preview/mock-server.cjs`) implementa este contrato con datos en memoria. Sirve para revisar la interfaz; **no** valida planillas ni reemplaza las pruebas contra el backend real.
+Contra el backend real (`http://localhost:3999`, PostgreSQL local con migraciones 001–009) con las cuentas de los seeds de empresa y de auditor. El servidor simulado (`VALIA-preview/mock-server.cjs`, fuera del repositorio) implementa la propuesta anterior y **ya no** refleja este contrato.

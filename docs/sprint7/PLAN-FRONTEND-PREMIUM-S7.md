@@ -2,6 +2,7 @@
 
 > Estado: **implementado en la rama `feat/s7-ui-premium` (sin commit)** · Fecha: 2026-11-16 · Alcance: carpeta `public/` (HTML, CSS y JS del navegador)
 > Diferencias con este plan: el panel lateral de la revisión muestra integridad y actividad apiladas (sin pestañas), en pantallas estrechas la navegación es una barra inferior (sin panel deslizable). El modo oscuro, que este plan dejaba fuera (§2 y §9), sí se entregó después: selector Claro / Oscuro / Sistema en el menú de usuario (`public/tema.js`, variables en `public/css/tokens.css`). El contrato de API que asume el frontend está en `CONTRATO-API-FRONTEND-S7.md`.
+> Actualización 2026-11-17: el frontend se adaptó al backend real de PB-11, PB-12 y PB-19 (fusionado desde `main`). El auditor usa sus rutas propias `/api/auditoria/*`, la revisión tiene una vista de solo lectura sin empleados para él, la bitácora lee la forma real de los eventos, eliminar respeta los 409 del backend y el historial del auditor exporta CSV. Detalle y pendientes de Backend en `CONTRATO-API-FRONTEND-S7.md`.
 
 ---
 
@@ -199,7 +200,7 @@ Es lo que más se verá en la demo y hoy es lo más plano. Propuesta honesta (si
 - Historial como **lista densa tipo tabla**: icono por tipo de archivo (CSV/XLSX/PDF), nombre, empresa · período, estado, integridad, fecha relativa, acciones que aparecen al pasar el cursor (siempre visibles en táctil).
 - ID en monoespaciada con copiar al clic.
 - Esqueletos de carga y estados vacíos ilustrados.
-- Diálogo propio para eliminar, con el texto: "La planilla dejará de aparecer en el historial" (no se promete conservar sus eventos hasta que Backend aplique la migración 009, PB-12).
+- Diálogo propio para eliminar, con la nota "El borrado queda registrado en la bitácora de auditoría, junto con la actividad anterior de la planilla" (el backend ya lo registra: evento `PLANILLA_ELIMINADA` y migración 009). No se ofrece eliminar planillas completadas ni alteradas (el backend responde 409).
 
 ### 5.5 Revisión
 
@@ -228,8 +229,10 @@ El rol Frontend + Product Owner tiene asignado: eventos nuevos en la vista de ac
 - **Modo auditor en toda la app:** franja fina bajo la cabecera, "Modo auditor · solo lectura", e insignia en el menú de usuario.
 - **Se ocultan** cargar, editar, marcar corregida y eliminar. Es solo presentación: el backend sigue siendo quien autoriza.
 - **Navegación propia:** "Planillas" (todas las organizaciones, con columna y filtro de organización), "Bitácora" (eventos de todo el sistema con filtros por tipo, organización, usuario y fecha).
-- **Integridad:** sello + huella SHA-256 en monoespaciada con copiar, y fecha de la última verificación.
-- **Depende de:** endpoints de consulta transversal y de bitácora, y de que la API exponga la huella al auditor. A confirmar con Backend y Seguridad.
+- **Integridad:** sello y fecha de la última verificación; "Sin verificar" cuando no hay resultado guardado. La huella SHA-256 con copiar queda preparada, pero el backend no la expone (no se muestra).
+- **Detalle de planilla para el auditor:** misma página de revisión en modo solo lectura, con ficha de datos (organización, RUC, archivo, tamaño, fechas, quién la subió, totales) y errores por fila/campo/mensaje; sin tabla de empleados.
+- **Exportar CSV (HU-11):** desde el historial, generado en el navegador con las planillas filtradas.
+- **Implementado** contra `/api/auditoria/organizaciones`, `/api/auditoria/planillas[/:id[/eventos]]` y `/api/auditoria/eventos`. La bitácora filtra por organización, tipo y fechas en el servidor (sin filtro por usuario: el backend no lo ofrece).
 
 ### 6.2 PB-12 · Bitácora y reemplazo atómico
 
@@ -240,9 +243,10 @@ El rol Frontend + Product Owner tiene asignado: eventos nuevos en la vista de ac
 
 ### 6.3 PB-19 · Cuota patronal por período
 
-- Chip en la cabecera de revisión: "Cuota patronal 13.25 % · período 2026-11", con detalle de vigencias al pasar el cursor.
-- En las anomalías CSS, el mensaje indica la tasa aplicada.
-- **Depende de:** que la respuesta de la planilla incluya la tasa aplicada.
+- Chip en la cabecera de revisión: "Cuota patronal 13,25 %" (período al pasar el cursor), o "Cuota patronal no verificable" si el documento no trae período.
+- En las anomalías CSS, el mensaje del backend ya indica la tasa vigente en el período.
+- Avisos no bloqueantes con `problemasPlanilla` (carga y revisión) y con el motivo cuando la cuota patronal no se pudo verificar.
+- **Implementado** a partir de `verificacionCSS[i].conceptos` (concepto `cuotaPatronal`, `tasaPorcentaje` o `null`): el backend no envía una tasa por planilla.
 
 ### 6.4 PB-18 · Panel de supervisión (contratos para el Sprint 9)
 
