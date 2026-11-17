@@ -40,6 +40,9 @@ export interface PlanillaGuardada {
   integridad?: { estado: "VERIFICADA" | "ALTERADA"; verificadaEn?: string };
   formato?: string;                          // pdf | xlsx | xls | csv
   declarados?: MontosDeclarados[];           // paralelo a empleados
+  // --- PB-19 (opcionales por compatibilidad) ---
+  periodoDetectado?: string | null;          // período del documento; decide la tasa patronal
+  problemasPlanilla?: { campo: string; mensaje: string }[]; // p. ej. período faltante (HU-02)
   verificacionCSS?: VerificacionCalculo[];   // paralelo a empleados
   totalAnomalias?: number;
   camposInferidos?: {                        // datos que completó VALIA

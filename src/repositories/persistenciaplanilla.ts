@@ -108,6 +108,8 @@ export async function guardarPlanillaProcesada(p: ParametrosGuardado) {
         datosAdicionales: {
           nombreEmpresa: p.snapshot.nombreEmpresa,
           periodo: p.snapshot.periodo,
+          // PB-19: período del documento (null si no lo trae); decide la tasa patronal.
+          periodoDetectado: p.snapshot.periodoDetectado ?? null,
           errores: p.snapshot.errores,
           declarados: p.snapshot.declarados ?? [],
           verificacionCSS: p.snapshot.verificacionCSS ?? [],
