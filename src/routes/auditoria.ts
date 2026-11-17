@@ -95,7 +95,7 @@ auditoriaRouter.get("/organizaciones", async (req, res) => {
 
 // Listado transversal. Lee el último estado de integridad guardado (no reverifica).
 // Filtros: organizacionId, estado (pendiente|corregida|rechazada|completada),
-// integridad (VERIFICADA|ALTERADA|SIN_VERIFICAR), desde y hasta (AAAA-MM-DD, incluidos).
+// integridad (VERIFICADA|ALTERADA|SIN_VERIFICAR), desde y hasta (AAAA-MM-DD, días de Panamá, incluidos).
 auditoriaRouter.get("/planillas", async (req, res) => {
   try {
     const estado = texto(req, "estado")?.toLowerCase();
@@ -161,7 +161,7 @@ auditoriaRouter.get("/eventos", async (req, res) => {
       throw new FiltroInvalido(`El filtro limite debe ser un entero entre 1 y ${LIMITE_EVENTOS_MAX}.`);
     }
     const tipoEvento = texto(req, "tipoEvento")?.toUpperCase();
-    if (tipoEvento !== undefined && !/^[A-Z_]+$/.test(tipoEvento)) {
+    if (tipoEvento !== undefined && !/^[A-Z0-9_]+$/.test(tipoEvento)) {
       throw new FiltroInvalido("El filtro tipoEvento no es válido.");
     }
     const eventos = await listarEventosAuditoria({

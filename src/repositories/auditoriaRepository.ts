@@ -34,8 +34,11 @@ export interface FiltrosEventos {
   limite: number;
 }
 
+/** Los días de los filtros son días de Panamá (la sesión de PostgreSQL puede estar en UTC). */
+const ZONA = "America/Panama";
+
 /**
- * Agrega a `condiciones` y `valores` el rango de fechas sobre `columna`.
+ * Agrega a `condiciones` y `valores` el rango de fechas sobre `columna` (TIMESTAMPTZ).
  * `hasta` incluye el día completo: se compara con < (hasta + 1 día).
  */
 function rangoFechas(
@@ -45,13 +48,14 @@ function rangoFechas(
   condiciones: string[],
   valores: unknown[]
 ) {
+  const local = `(${columna} AT TIME ZONE '${ZONA}')`;
   if (desde) {
     valores.push(desde);
-    condiciones.push(`${columna} >= $${valores.length}::date`);
+    condiciones.push(`${local} >= $${valores.length}::date`);
   }
   if (hasta) {
     valores.push(hasta);
-    condiciones.push(`${columna} < $${valores.length}::date + 1`);
+    condiciones.push(`${local} < $${valores.length}::date + 1`);
   }
 }
 

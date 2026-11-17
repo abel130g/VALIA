@@ -210,6 +210,9 @@ test('filtros inválidos responden 400', async () => {
   }
   assert.strictEqual((await json('/api/auditoria/eventos?limite=0', cookies.auditor)).status, 400);
   assert.strictEqual((await json('/api/auditoria/eventos?limite=5000', cookies.auditor)).status, 400);
+  assert.strictEqual((await json('/api/auditoria/eventos?tipoEvento=x-y', cookies.auditor)).status, 400);
+  // Tipos con dígitos (PRUEBA_SEGURIDAD_S6 ya existe en la bitácora) son válidos.
+  assert.strictEqual((await json('/api/auditoria/eventos?tipoEvento=PRUEBA_SEGURIDAD_S6', cookies.auditor)).status, 200);
 });
 
 test('el detalle trae los errores de procesamiento sin valores ni empleados', async () => {
