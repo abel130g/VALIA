@@ -111,6 +111,31 @@ export async function listarPlanillasApp(organizacionId: string) {
   );
 }
 
+/**
+ * Planilla que una carga nueva reemplaza: mismo nombre de archivo (sin
+ * distinguir mayúsculas), misma organización y aún no completada.
+ * Los códigos son los que la app muestra como "pendiente" (RECIBIDA, PENDIENTE)
+ * o "corregida" (CORREGIDA); ver estadoAplicacion. Si hay varias, la más reciente.
+ * Consulta propia: listarPlanillasApp reverificaba la huella de todas las planillas.
+ */
+export async function buscarPlanillaReemplazable(
+  organizacionId: string,
+  nombreArchivo: string
+): Promise<string | null> {
+  const r = await pool.query(
+    `SELECT p.id
+       FROM valia.planillas p
+       JOIN valia.estados_planilla e ON e.id = p.estado_id
+      WHERE p.organizacion_id = $1
+        AND LOWER(p.nombre_archivo_original) = LOWER($2)
+        AND e.codigo IN ('RECIBIDA', 'PENDIENTE', 'CORREGIDA')
+      ORDER BY p.fecha_carga DESC
+      LIMIT 1`,
+    [organizacionId, nombreArchivo]
+  );
+  return r.rows[0]?.id ?? null;
+}
+
 export async function obtenerPlanillaApp(
   id: string,
   organizacionId: string
@@ -297,29 +322,4 @@ export async function actualizarResultadoPlanillaApp(planilla: PlanillaGuardada)
       ]
     );
   }
-}
-
-export async function registrarEventoPlanillaApp(params: {
-  planillaId: string;
-  usuarioOrganizacionId?: string;
-  organizacionId?: string;
-  tipoEvento: string;
-  descripcion?: string;
-  metadata?: unknown;
-}): Promise<void> {
-  await pool.query(
-    `INSERT INTO valia.eventos_planilla
-       (planilla_id, usuario_organizacion_id, organizacion_id, tipo_actor,
-        tipo_evento, descripcion, metadata)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-    [
-      params.planillaId,
-      params.usuarioOrganizacionId ?? null,
-      params.organizacionId ?? null,
-      params.usuarioOrganizacionId ? "USUARIO" : "SISTEMA",
-      params.tipoEvento,
-      params.descripcion ?? null,
-      params.metadata === undefined ? null : JSON.stringify(params.metadata),
-    ]
-  );
 }

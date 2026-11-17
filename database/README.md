@@ -14,13 +14,15 @@ Migraciones SQL del esquema `valia` en PostgreSQL. La instalación completa del 
 | `006_integridad.sql` | Estado de integridad y fecha de verificación en `planillas` | Siempre |
 | `007_trazabilidad.sql` | Estructuras de auditoría y eventos de planilla | Siempre |
 | `008_seguridad_bitacora.sql` | Deja a `valia_app` solo con SELECT e INSERT sobre `eventos_planilla` | Siempre |
+| `009_bitacora_integra.sql` | Quita la clave foránea de `eventos_planilla` hacia `planillas` (los eventos sobreviven al borrado) y el trigger rechaza UPDATE y DELETE | Siempre |
 
-Orden de ejecución, el mismo que usa `.gitlab-ci.yml`: `001`, `002`, `003` (solo desarrollo), `006`, `007`, `008`.
+Orden de ejecución, el mismo que usa `.gitlab-ci.yml`: `001`, `002`, `003` (solo desarrollo), `006`, `007`, `008`, `009`.
 
 ## Reglas
 
 - El rol `valia_app` (sin privilegios de administrador) debe existir **antes** de ejecutar `007` y `008`.
-- Las migraciones las ejecuta un administrador. La `008` exige que sea una cuenta distinta de `valia_app`.
+- Las migraciones las ejecuta un administrador. La `008` y la `009` exigen que sea una cuenta distinta de `valia_app`.
+- No vuelvas a ejecutar la `007` después de la `009`: restauraría el borrado en cascada de los eventos.
 - Toda consulta usa el prefijo del esquema: `valia.<tabla>`.
 - No modifiques una migración ya compartida. Para cambiar el esquema, crea la siguiente (`009_...`) y agrégala al orden del CI.
 - `003_seed_dev.sql` y `005_dev_login.sql` contienen una credencial conocida. Nunca se aplican fuera de desarrollo.
@@ -37,6 +39,12 @@ Orden de ejecución, el mismo que usa `.gitlab-ci.yml`: `001`, `002`, `003` (sol
 | `estados_planilla` | Catálogo de estados |
 | `usuarios`, `organizaciones`, `usuario_organizacion`, `usuario_organizacion_rol`, `roles`, `sesiones` | Autenticación, organizaciones y roles |
 
-## Riesgo conocido
+## Bitácora íntegra (desde la `009`)
 
-La clave foránea de `eventos_planilla` hacia `planillas` usa `ON DELETE CASCADE`: al eliminar una planilla se eliminan también sus eventos. Por eso no debe afirmarse inmutabilidad histórica absoluta de la bitácora.
+`eventos_planilla.planilla_id` es una referencia histórica sin clave foránea: al eliminar una planilla sus eventos se conservan y el backend añade `PLANILLA_ELIMINADA` en la misma transacción. El trigger `trigger_proteger_eventos` rechaza UPDATE y DELETE sobre la tabla, también cuando los ejecuta un administrador, mientras el trigger esté activo.
+
+Límites conocidos:
+- Sin clave foránea, la base no impide insertar un evento con un `planilla_id` inexistente; lo controla el backend.
+- El trigger es por fila: no cubre `TRUNCATE` hecho por un administrador (`valia_app` no tiene ese privilegio).
+- El dueño de la tabla (el administrador) puede desactivar o borrar el trigger; `valia_app` no, porque no es dueño.
+- Las claves hacia `usuario_organizacion` y `organizaciones` siguen: no se puede borrar un usuario de organización ni una organización que tenga eventos.

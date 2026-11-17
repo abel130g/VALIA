@@ -42,7 +42,7 @@ test_project:
       export PGPASSWORD="$POSTGRES_PASSWORD"
       psql -X -v ON_ERROR_STOP=1 -h postgres -U "$POSTGRES_USER" -d valia_db \
         -c "CREATE ROLE valia_app LOGIN PASSWORD 'valia_ci_app_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;"
-      for migracion in database/001_schema.sql database/002_catalogos.sql database/003_seed_dev.sql database/006_integridad.sql database/007_trazabilidad.sql database/008_seguridad_bitacora.sql; do
+      for migracion in database/001_schema.sql database/002_catalogos.sql database/003_seed_dev.sql database/006_integridad.sql database/007_trazabilidad.sql database/008_seguridad_bitacora.sql database/009_bitacora_integra.sql; do
         psql -X -v ON_ERROR_STOP=1 -h postgres -U "$POSTGRES_USER" -d valia_db -f "$migracion"
       done
       PGPASSWORD="$DATABASE_PASSWORD" psql -X -v ON_ERROR_STOP=1 -h postgres -U valia_app -d valia_db \

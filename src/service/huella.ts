@@ -52,8 +52,17 @@ export async function leerOriginal(ruta: string): Promise<Buffer | null> {
   }
 }
 
+/**
+ * Borra el original del disco. Nunca lanza: se llama después de un COMMIT o al
+ * limpiar tras un error, y ninguno de los dos debe fallar por esto. Si el archivo
+ * ya no existe no dice nada; cualquier otro error se registra en consola.
+ */
 export async function eliminarOriginal(ruta: string): Promise<void> {
   const nombre = path.basename(ruta);
   if (!esUuid(nombre)) return;
-  await fs.unlink(path.join(BASE, nombre)).catch(() => undefined);
+  await fs.unlink(path.join(BASE, nombre)).catch((e: any) => {
+    if (e?.code !== "ENOENT") {
+      console.error(`[VALIA] No se pudo borrar el original ${nombre}:`, e);
+    }
+  });
 }
