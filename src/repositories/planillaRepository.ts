@@ -343,7 +343,7 @@ export async function guardarPlanillaCompleta(
         await guardarEvento(
           {
             planillaId: id,
-            usuarioOrganizacionId: reemplazo.datos.usuarioOrganizacionId,
+            usuarioOrganizacionId: p.usuarioOrganizacionId,
             organizacionId: p.organizacionId,
             tipoEvento: "PLANILLA_REEMPLAZADA",
             descripcion: "Se subió una nueva versión que reemplazó a la anterior.",
