@@ -1,190 +1,198 @@
 <!doctype html>
 <html lang="es">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Cargar planilla · VALIA</title>
-    <script src="auth.js" defer></script>
-    <script src="mensajes.js" defer></script>
-    <script src="app.js" defer></script>
-    <link rel="stylesheet" href="styles.css" />
-  </head>
-  <body>
-<aside class="sidebar">
-  <a class="brand-logo" href="./" aria-label="VALIA, inicio">
-    <img
-      src="assets/valia2.png"
-      alt="VALIA — Validación Inteligente Automatizada"
-    />
-  </a>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#0a2740" />
+  <meta name="description" content="Carga una planilla para que VALIA la reciba, la valide y proteja su integridad." />
+  <title>Cargar planilla · VALIA</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+  <link rel="preload" href="assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/base.css" />
+  <link rel="stylesheet" href="css/layout.css" />
+  <link rel="stylesheet" href="css/components.css" />
+  <link rel="stylesheet" href="css/pages/carga.css" />
+  <link rel="stylesheet" href="css/acabado.css" />
+  <link rel="stylesheet" href="css/motion.css" />
+  <script src="tema.js"></script>
+  <script src="ui.js" defer></script>
+  <script src="auth.js" defer></script>
+  <script src="mensajes.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body class="app" data-pagina="carga">
+  <a class="saltar" href="#contenido">Saltar al contenido</a>
 
-  <nav class="sidebar-nav" aria-label="Navegación principal">
-    <div class="nav-label">Espacio de trabajo</div>
-
-    <a class="nav-item active" href="./" aria-current="page">
-      <span class="nav-icon" aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
-             stroke="currentColor" stroke-width="1.8"
-             stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-          <polyline points="17 8 12 3 7 8" />
-          <line x1="12" y1="3" x2="12" y2="15" />
-        </svg>
+  <aside class="sidebar">
+    <a class="marca" href="./" aria-label="VALIA, inicio">
+      <img src="assets/valia-sello.svg" width="34" height="34" alt="" />
+      <span class="marca-texto">
+        <strong>VALIA</strong>
+        <small>Validación Inteligente Automatizada</small>
       </span>
-      Cargar planilla
     </a>
 
-    <a class="nav-item" href="dashboard.html">
-      <span class="nav-icon" aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
-             stroke="currentColor" stroke-width="1.8"
-             stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3" y="3" width="7" height="7" rx="1" />
-          <rect x="14" y="3" width="7" height="7" rx="1" />
-          <rect x="3" y="14" width="7" height="7" rx="1" />
-          <rect x="14" y="14" width="7" height="7" rx="1" />
-        </svg>
-      </span>
-      Mis planillas
-    </a>
-  </nav>
+    <nav class="sidebar-nav" aria-label="Navegación principal">
+      <span class="rotulo nav-rotulo">Espacio de trabajo</span>
+      <a class="nav-item active" href="./" data-nav="carga" aria-current="page" data-solo-edicion>
+        <i class="nav-pildora" aria-hidden="true"></i>
+        <svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#subir"></use></svg>
+        <span>Cargar planilla</span>
+      </a>
+      <a class="nav-item" href="dashboard.html" data-nav="historial">
+        <i class="nav-pildora" aria-hidden="true"></i>
+        <svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#planillas"></use></svg>
+        <span>Mis planillas</span>
+      </a>
+      <a class="nav-item" href="bitacora.html" data-nav="bitacora" data-solo-auditor>
+        <i class="nav-pildora" aria-hidden="true"></i>
+        <svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#bitacora"></use></svg>
+        <span>Bitácora</span>
+      </a>
+    </nav>
 
-  <div class="sidebar-bottom">
-    <span class="small-rule"></span>
-    <p>Claridad en cada archivo.<br />Confianza en cada paso.</p>
-    <small>VALIA · Recepción de planillas</small>
-  </div>
-</aside>
-    <div class="workspace">
+    <div class="sidebar-pie">
+      <p>Claridad en cada archivo.<br />Confianza en cada paso.</p>
+      <small>VALIA · Recepción de planillas</small>
+    </div>
+  </aside>
+
+  <div class="workspace">
     <header class="app-header">
-      <div class="header-context">
-        <span>Planillas <span class="slash">/</span> <strong>Nueva carga</strong></span>
-      </div>
+      <a class="header-marca" href="./" aria-label="VALIA, inicio">
+        <img src="assets/valia-sello-color.svg" width="28" height="28" alt="" />
+      </a>
+      <nav class="migas" aria-label="Ubicación">
+        <span>Planillas</span>
+        <span class="slash" aria-hidden="true">/</span>
+        <strong>Nueva carga</strong>
+      </nav>
       <div class="header-actions">
-        <a class="header-link" href="dashboard.html">Ver mis planillas →</a>
+        <a class="header-link" href="dashboard.html">Ver mis planillas <svg class="icono s flecha" aria-hidden="true" focusable="false"><use href="assets/icons.svg#flecha-der"></use></svg></a>
         <div id="user-menu-root"></div>
       </div>
     </header>
-      <main>
-        <div class="eyebrow">GESTIÓN DE PLANILLAS</div>
-        <h1>Todo comienza con<br />tu planilla<span>.</span></h1>
-        <p class="intro">
-          Carga tu archivo para iniciar su recepción en VALIA.
-        </p>
-        <div class="layout">
-          <section class="card" aria-labelledby="upload-title">
-            <div class="card-heading">
-              <div class="step">01</div>
-              <div>
-                <h2 id="upload-title">Cargar planilla</h2>
-                <p>Selecciona un archivo desde tu equipo.</p>
+
+    <main id="contenido" class="carga-main">
+      <header class="pagina-cabecera">
+        <span class="rotulo acento">Gestión de planillas</span>
+        <h1 class="titular">Todo comienza con<br />tu planilla<span class="punto">.</span></h1>
+        <p class="intro">Carga tu archivo para iniciar su recepción en VALIA.</p>
+      </header>
+
+      <div class="carga-rejilla">
+        <section class="tarjeta carga-tarjeta" aria-labelledby="upload-title">
+          <h2 id="upload-title" class="sr-only">Cargar planilla</h2>
+
+          <form id="upload-form">
+            <fieldset id="controls">
+              <legend class="sr-only">Seleccionar y enviar una planilla</legend>
+
+              <div id="dropzone" class="dropzone">
+                <svg class="dropzone-borde" aria-hidden="true" focusable="false"><rect x="1" y="1" rx="15" ry="15" /></svg>
+                <svg class="dropzone-arte" viewBox="0 0 96 80" aria-hidden="true" focusable="false">
+                  <rect class="arte-hoja atras" x="34" y="5" width="42" height="54" rx="6" />
+                  <rect class="arte-hoja" x="22" y="14" width="42" height="54" rx="6" />
+                  <path class="arte-linea" d="M30 28h26M30 36.5h26M30 45h15" />
+                  <g class="arte-flecha">
+                    <circle cx="64" cy="58" r="13" />
+                    <path d="M64 63.5V52.5m-4.8 4.8 4.8-4.8 4.8 4.8" />
+                  </g>
+                </svg>
+                <h3>Arrastra tu planilla aquí</h3>
+                <p>o selecciónala desde tus archivos</p>
+                <label class="ghost file-picker">
+                  Seleccionar archivo
+                  <input id="file" class="sr-only" name="archivo" type="file" accept=".csv,.xls,.xlsx,.pdf" aria-describedby="formats" />
+                </label>
+                <p id="formats" class="formats">CSV, XLS, XLSX o PDF · Máximo 15 MB</p>
               </div>
+
+              <div id="selection" class="selection" hidden>
+                <span id="file-type" class="archivo-tipo" aria-hidden="true">CSV</span>
+                <div class="file-info">
+                  <strong id="file-name"></strong>
+                  <span id="file-size"></span>
+                </div>
+                <button id="remove" type="button" class="boton-texto icon-action" aria-label="Quitar archivo"><svg class="icono s" aria-hidden="true" focusable="false"><use href="assets/icons.svg#cerrar"></use></svg></button>
+              </div>
+
+              <div class="actions">
+                <span>Un archivo por envío</span>
+                <button class="primary acento" id="submit" disabled type="submit">
+                  <span id="submit-text">Enviar planilla</span>
+                  <svg class="icono s flecha" aria-hidden="true" focusable="false"><use href="assets/icons.svg#flecha-der"></use></svg>
+                </button>
+              </div>
+            </fieldset>
+          </form>
+
+          <div id="proceso" class="proceso" hidden>
+            <div class="proceso-sello" aria-hidden="true">
+              <span class="proceso-halo"></span>
+              <svg class="sello" viewBox="0 0 48 48" focusable="false">
+                <path class="sello-escudo" d="M24 5.5 39 11v12c0 9-6 15.5-15 18.5C15 38.5 9 32 9 23V11z" />
+                <path class="sello-check" d="m16.5 24.5 5.2 5.200L32 18.5" />
+              </svg>
             </div>
-            <form id="upload-form">
-              <fieldset id="controls">
-                <legend class="sr-only">
-                  Seleccionar y enviar una planilla
-                </legend>
-                <div id="dropzone" class="dropzone">
-                  <div class="upload-icon" aria-hidden="true">
-                    <svg
-                      width="32"
-                      height="32"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.5"
-                    >
-                      <path
-                        d="M12 16V3m-5 5 5-5 5 5M4 15v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"
-                      />
-                    </svg>
-                  </div>
-                  <h3>Arrastra tu planilla aquí</h3>
-                  <p>o selecciónala desde tus archivos</p>
-                  <label class="file-picker"
-                    >Seleccionar archivo<input
-                      id="file"
-                      name="archivo"
-                      type="file"
-                      accept=".csv,.xls,.xlsx,.pdf"
-                      aria-describedby="formats"
-                  /></label>
-                  <p id="formats" class="formats">
-                    CSV, XLS, XLSX o PDF · Máximo 15 MB
-                  </p>
-                </div>
-                <div id="selection" class="selection" hidden>
-                  <span class="file-symbol" aria-hidden="true">▤</span>
-                  <div class="file-info">
-                    <strong id="file-name"></strong><span id="file-size"></span>
-                  </div>
-                  <button
-                    id="remove"
-                    type="button"
-                    class="remove"
-                    aria-label="Quitar archivo"
-                  >
-                    ×
-                  </button>
-                </div>
-                <div class="actions">
-                  <span>Un archivo por envío</span
-                  ><button class="primary" id="submit" disabled type="submit">
-                    Enviar planilla <span aria-hidden="true">↗</span>
-                  </button>
-                </div>
-              </fieldset>
-            </form>
-            <div
-              id="status"
-              class="status"
-              role="status"
-              aria-live="polite"
-              tabindex="-1"
-              hidden
-            ></div>
-          </section>
-          <aside class="guide">
-            <div class="guide-label">ANTES DE ENVIAR</div>
-            <h2>Un buen comienzo,<br />sin complicaciones.</h2>
-            <div class="guide-item">
-              <span>01</span>
+            <div class="proceso-texto" role="status" aria-live="polite">
+              <strong id="proceso-titulo">Subiendo archivo</strong>
+              <span id="proceso-detalle">Enviando tu planilla a VALIA.</span>
+            </div>
+            <div id="proceso-barra" class="progreso" role="progressbar" aria-label="Avance de la subida" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <span class="progreso-barra"></span>
+            </div>
+            <ol class="proceso-pasos" aria-hidden="true">
+              <li data-paso="subida">Subida</li>
+              <li data-paso="validacion">Validación</li>
+              <li data-paso="resultado">Resultado</li>
+            </ol>
+          </div>
+
+          <div id="resultado" class="resultado" tabindex="-1" hidden></div>
+
+          <div id="status" class="status" role="status" aria-live="polite" tabindex="-1" hidden></div>
+        </section>
+
+        <aside class="guia" aria-labelledby="guia-titulo">
+          <span class="rotulo">Antes de enviar</span>
+          <h2 id="guia-titulo">Un buen comienzo,<br />sin complicaciones.</h2>
+
+          <ol class="guia-pasos">
+            <li>
+              <span class="guia-icono"><svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#hoja"></use></svg></span>
               <div>
                 <h3>Revisa el formato</h3>
-                <p>
-                  Admitimos hojas de cálculo CSV, XLS y XLSX, además de
-                  documentos PDF.
-                </p>
+                <p>Admitimos hojas de cálculo CSV, XLS y XLSX, además de documentos PDF.</p>
               </div>
-            </div>
-            <div class="guide-item">
-              <span>02</span>
+            </li>
+            <li>
+              <span class="guia-icono"><svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#subir"></use></svg></span>
               <div>
                 <h3>Comprueba el tamaño</h3>
                 <p>El archivo debe pesar como máximo 15 MB.</p>
               </div>
-            </div>
-            <div class="guide-item">
-              <span>03</span>
+            </li>
+            <li>
+              <span class="guia-icono"><svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#escudo-check"></use></svg></span>
               <div>
                 <h3>Espera la confirmación</h3>
-                <p>
-                  Te avisaremos cuando la API confirme la recepción del archivo.
-                </p>
+                <p>Te avisaremos cuando VALIA confirme la recepción del archivo.</p>
               </div>
-            </div>
-            <div class="scope">
-              <strong>¿Qué se comprueba ahora?</strong>
-              <p>
-                El formato y el tamaño inicial del archivo. Su recepción no
-                confirma que los datos de la planilla sean correctos.
-              </p>
-            </div>
-          </aside>
-        </div>
-        <footer>VALIA <span>Validación Inteligente Automatizada</span></footer>
-      </main>
-    </div>
-  </body>
+            </li>
+          </ol>
+
+          <div class="guia-nota">
+            <strong>¿Qué pasa después?</strong>
+            <p>VALIA registra la huella digital del archivo y valida sus datos. Si encuentra errores, te lleva a la revisión para corregirlos.</p>
+          </div>
+        </aside>
+      </div>
+
+      <footer class="pie">VALIA <span>Validación Inteligente Automatizada</span></footer>
+    </main>
+  </div>
+</body>
 </html>

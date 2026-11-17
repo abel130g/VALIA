@@ -14,7 +14,14 @@
  *    registrado por el repositorio y por el endpoint) se muestran una sola vez.
  *  - Por defecto se ve un resumen (última acción) y la lista se despliega a pedido.
  *
- * Módulo puro + exportable a Node para pruebas (src/tests/frontendS6.test.ts).
+ * Sprint 7 (PB-12): se agregan los eventos de eliminación y de descarga
+ * (incluida la de la carga inicial). Los de una planilla borrada se mostrarán
+ * cuando el backend los conserve (migración 009, PB-12); hoy aún se pierden.
+ * Los nombres de tipo_evento nuevos son los acordados en
+ * docs/sprint7/CONTRATO-API-FRONTEND-S7.md; un tipo desconocido se sigue
+ * mostrando como "Actividad registrada", nunca rompe la vista.
+ *
+ * Módulo puro + exportable a Node para pruebas (src/tests/frontendS6.test.ts y frontendS7.test.ts).
  */
 (function (global) {
   'use strict';
@@ -34,7 +41,11 @@
     gratificacionAguinaldo: 'Aguinaldo', preaviso: 'Preaviso', indemnizacion: 'Indemnización'
   };
 
-  /** tono: carga | edicion | ok | descarga | alerta | info */
+  function esCargaInicial(m) {
+    return !!m && (m.cargaInicial === true || String(m.origen || '').toUpperCase() === 'CARGA_INICIAL');
+  }
+
+  /** tono: carga | edicion | ok | descarga | alerta | borrado | info */
   const CATALOGO = {
     PLANILLA_CARGADA: { titulo: 'Planilla cargada', tono: 'carga',
       detalle: () => 'Se recibió el archivo y se registró su huella de integridad.' },
@@ -50,7 +61,13 @@
     PLANILLA_CORREGIDA: { titulo: 'Planilla revalidada', tono: 'ok',
       detalle: () => 'Se revalidó completa: sin errores ni anomalías de cálculo pendientes.' },
     ARCHIVO_DESCARGADO: { titulo: 'Excel SIPE descargado', tono: 'descarga',
-      detalle: () => 'Se generó el archivo final para SIPE. La planilla queda en solo lectura.' },
+      detalle: m => esCargaInicial(m)
+        ? 'Se generó el Excel SIPE en la misma carga: la planilla llegó sin errores.'
+        : 'Se generó el archivo final para SIPE. La planilla queda en solo lectura.' },
+    ARCHIVO_ORIGINAL_DESCARGADO: { titulo: 'Archivo original descargado', tono: 'descarga',
+      detalle: () => 'Se descargó el archivo tal como se recibió en la carga inicial.' },
+    PLANILLA_ELIMINADA: { titulo: 'Planilla eliminada', tono: 'borrado',
+      detalle: () => 'Se eliminó la planilla.' },
     INTEGRIDAD_VERIFICADA: { titulo: 'Integridad verificada', tono: 'ok',
       detalle: () => 'El archivo original coincide con su huella digital.' },
     INTEGRIDAD_ALTERADA: { titulo: 'Alteración detectada', tono: 'alerta',
@@ -147,7 +164,7 @@
     const c = { correcciones: 0, descargas: 0, alertas: 0 };
     for (const ev of lista) {
       if (ev.tipo === 'CAMPO_CORREGIDO') c.correcciones++;
-      else if (ev.tipo === 'ARCHIVO_DESCARGADO') c.descargas++;
+      else if (ev.tono === 'descarga') c.descargas++;
       else if (ev.tono === 'alerta') c.alertas++;
     }
     const partes = [];
@@ -164,6 +181,7 @@
       ok: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
       descarga: '<path d="M12 4v12"/><path d="M7 11l5 5 5-5"/><path d="M4 20h16"/>',
       alerta: '<path d="M12 8v5"/><path d="M12 16.5h.01"/><path d="M10.3 3.9L2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
+      borrado: '<path d="M4 6.5h16"/><path d="M9 6.5v-2h6v2"/><path d="M6 6.5l.9 12.6a1.5 1.5 0 0 0 1.5 1.4h7.2a1.5 1.5 0 0 0 1.5-1.4L18 6.5"/>',
       info: '<circle cx="12" cy="12" r="8"/><path d="M12 11v5"/><path d="M12 8h.01"/>'
     }[tono] || '';
     return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${p}</svg>`;
@@ -218,7 +236,7 @@
         : ''}`;
   }
 
-  const api = { preparar, normalizar, htmlPanel, resumenConteos, haceCuanto, CATALOGO, ETIQUETAS_CAMPO, VISIBLES_POR_DEFECTO };
+  const api = { preparar, normalizar, htmlPanel, resumenConteos, haceCuanto, fechaLegible, icono, CATALOGO, ETIQUETAS_CAMPO, VISIBLES_POR_DEFECTO };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.ValiaTrazabilidad = api;
 })(typeof window !== 'undefined' ? window : globalThis);

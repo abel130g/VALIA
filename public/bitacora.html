@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#0a2740" />
+  <meta name="description" content="Bitácora de auditoría de VALIA: eventos del sistema, solo lectura." />
+  <title>Bitácora · VALIA</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+  <link rel="preload" href="assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/base.css" />
+  <link rel="stylesheet" href="css/layout.css" />
+  <link rel="stylesheet" href="css/components.css" />
+  <link rel="stylesheet" href="css/pages/bitacora.css" />
+  <link rel="stylesheet" href="css/acabado.css" />
+  <link rel="stylesheet" href="css/motion.css" />
+  <script src="tema.js"></script>
+  <script src="ui.js" defer></script>
+  <script src="auth.js" defer></script>
+  <script src="mensajes.js" defer></script>
+  <script src="trazabilidad.js" defer></script>
+  <script src="bitacora.js" defer></script>
+</head>
+<body class="app" data-pagina="bitacora">
+  <a class="saltar" href="#contenido">Saltar al contenido</a>
+
+  <aside class="sidebar">
+    <a class="marca" href="./" aria-label="VALIA, inicio">
+      <img src="assets/valia-sello.svg" width="34" height="34" alt="" />
+      <span class="marca-texto">
+        <strong>VALIA</strong>
+        <small>Validación Inteligente Automatizada</small>
+      </span>
+    </a>
+
+    <nav class="sidebar-nav" aria-label="Navegación principal">
+      <span class="rotulo nav-rotulo">Espacio de trabajo</span>
+      <a class="nav-item" href="./" data-nav="carga" data-solo-edicion>
+        <i class="nav-pildora" aria-hidden="true"></i>
+        <svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#subir"></use></svg>
+        <span>Cargar planilla</span>
+      </a>
+      <a class="nav-item" href="dashboard.html" data-nav="historial">
+        <i class="nav-pildora" aria-hidden="true"></i>
+        <svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#planillas"></use></svg>
+        <span>Mis planillas</span>
+      </a>
+      <a class="nav-item active" href="bitacora.html" data-nav="bitacora" aria-current="page" data-solo-auditor>
+        <i class="nav-pildora" aria-hidden="true"></i>
+        <svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#bitacora"></use></svg>
+        <span>Bitácora</span>
+      </a>
+    </nav>
+
+    <div class="sidebar-pie">
+      <p>Claridad en cada archivo.<br />Confianza en cada paso.</p>
+      <small>VALIA · Recepción de planillas</small>
+    </div>
+  </aside>
+
+  <div class="workspace">
+    <header class="app-header">
+      <a class="header-marca" href="./" aria-label="VALIA, inicio">
+        <img src="assets/valia-sello-color.svg" width="28" height="28" alt="" />
+      </a>
+      <nav class="migas" aria-label="Ubicación">
+        <span>Auditoría</span>
+        <span class="slash" aria-hidden="true">/</span>
+        <strong>Bitácora</strong>
+      </nav>
+      <div class="header-actions">
+
+        <div id="user-menu-root"></div>
+      </div>
+    </header>
+
+    <main id="contenido" class="bitacora-main">
+      <header class="pagina-cabecera">
+        <span class="rotulo acento">Auditoría</span>
+        <h1>Bitácora del sistema<span class="punto">.</span></h1>
+        <p class="intro">Consulta las cargas, correcciones y descargas que el sistema tiene registradas sobre las planillas de todas las organizaciones.</p>
+      </header>
+
+      <section class="tarjeta panel" aria-labelledby="bitacora-titulo">
+        <div class="panel-cabecera">
+          <div>
+            <h2 id="bitacora-titulo">Eventos</h2>
+            <p class="panel-sub" id="bitacora-sub">Cargando…</p>
+          </div>
+          <div class="bitacora-filtros">
+            <label class="buscador">
+              <span class="sr-only">Buscar en la bitácora</span>
+              <svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#buscar"></use></svg>
+              <input type="search" id="bitacora-buscar" placeholder="Buscar por archivo, usuario u organización…" autocomplete="off" />
+            </label>
+            <label>
+              <span class="sr-only">Tipo de evento</span>
+              <select id="bitacora-tipo" class="campo">
+                <option value="">Todos los eventos</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div class="bitacora-tabla" id="bitacora-contenedor" aria-busy="true">
+          <table class="tabla-datos">
+            <thead>
+              <tr>
+                <th scope="col">Fecha</th>
+                <th scope="col">Evento</th>
+                <th scope="col">Planilla</th>
+                <th scope="col">Organización</th>
+                <th scope="col">Actor</th>
+              </tr>
+            </thead>
+            <tbody id="bitacora-cuerpo"></tbody>
+          </table>
+        </div>
+
+        <div id="bitacora-vacio" class="vacio" hidden>
+          <div class="vacio-icono" aria-hidden="true"><svg class="icono l" aria-hidden="true" focusable="false"><use href="assets/icons.svg#bitacora"></use></svg></div>
+          <strong id="bitacora-vacio-titulo">Sin eventos.</strong>
+          <p id="bitacora-vacio-texto"></p>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

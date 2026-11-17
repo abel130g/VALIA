@@ -1,0 +1,115 @@
+/* ============================================================
+   VALIA · Bitácora de auditoría (rol auditor)
+   ============================================================ */
+@layer pages {
+  .panel {
+    margin-top: var(--e-5);
+    overflow: clip;
+  }
+
+  .panel-cabecera {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--e-3);
+    padding: var(--e-4) var(--e-5);
+    border-bottom: 1px solid var(--linea);
+  }
+
+  .panel-sub {
+    color: var(--texto-2);
+    font-size: var(--t-13);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .bitacora-filtros {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--e-2);
+  }
+
+  .bitacora-filtros .campo {
+    min-width: 200px;
+  }
+
+  .bitacora-tabla {
+    max-height: max(360px, calc(100dvh - 330px));
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--gris-300) transparent;
+  }
+
+  .bitacora-fecha {
+    color: var(--gris-600);
+    font-family: var(--mono);
+    font-size: var(--t-12);
+    white-space: nowrap;
+  }
+
+  .bitacora-evento {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr);
+    gap: var(--e-3);
+    min-width: 260px;
+  }
+
+  .bitacora-evento strong {
+    display: block;
+    color: var(--titulo);
+    font-weight: 600;
+  }
+
+  .bitacora-evento span:not(.traza-punto) {
+    color: var(--texto-2);
+  }
+
+  .bitacora-planilla,
+  .bitacora-actor {
+    display: grid;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .bitacora-planilla a,
+  .bitacora-planilla span {
+    max-width: 280px;
+    overflow: hidden;
+    color: var(--titulo);
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .bitacora-planilla .tenue {
+    color: var(--texto-3);
+    font-weight: 400;
+  }
+
+  .bitacora-planilla small,
+  .bitacora-actor small {
+    color: var(--texto-3);
+    font-size: var(--t-12);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .bitacora-planilla a:hover {
+      color: var(--enlace);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+  }
+
+  @media (max-width: 700px) {
+    .panel-cabecera {
+      padding-left: var(--e-4);
+      padding-right: var(--e-4);
+    }
+
+    .bitacora-filtros,
+    .bitacora-filtros .buscador,
+    .bitacora-filtros label {
+      width: 100%;
+    }
+  }
+}

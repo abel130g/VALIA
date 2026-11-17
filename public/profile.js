@@ -17,6 +17,8 @@ function etiquetaRol(rol) {
 }
 
 function renderizar(usuario) {
+  $('profile-avatar').classList.remove('esqueleto');
+  $('profile-name').classList.remove('esqueleto');
   $('profile-avatar').textContent = iniciales(usuario.nombre);
   $('profile-name').textContent = usuario.nombre || 'Usuario VALIA';
   $('profile-email').textContent = usuario.email || '—';
@@ -24,6 +26,7 @@ function renderizar(usuario) {
 
   const roles = Array.isArray(usuario.roles) ? usuario.roles : [];
   $('profile-roles').innerHTML = '';
+  $('profile-auditor').hidden = !roles.includes('AUDITOR_CSS');
 
   if (roles.length === 0) {
     $('profile-roles').textContent = 'Sin rol asignado';
@@ -32,7 +35,7 @@ function renderizar(usuario) {
 
   for (const rol of roles) {
     const chip = document.createElement('span');
-    chip.className = 'profile-role-chip';
+    chip.className = rol === 'AUDITOR_CSS' ? 'chip info' : 'chip';
     chip.textContent = etiquetaRol(rol);
     $('profile-roles').appendChild(chip);
   }

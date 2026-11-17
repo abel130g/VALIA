@@ -1,95 +1,98 @@
 <!doctype html>
 <html lang="es">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light" />
-    <title>Iniciar sesión · VALIA</title>
-    <link rel="stylesheet" href="styles.css" />
-    <script src="login.js" defer></script>
-  </head>
-  <body class="login-body">
-    <main class="login-shell">
-      <section class="login-brand" aria-label="VALIA">
-        <div class="login-brand-top">
-          <img src="assets/valia2.png" alt="VALIA" class="login-logo" />
-          <span class="login-brand-rule" aria-hidden="true"></span>
-          <p>Validación Inteligente Automatizada</p>
-        </div>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#0a2740" />
+  <meta name="description" content="Acceso al portal de VALIA para organizaciones empleadoras y la CSS." />
+  <title>Iniciar sesión · VALIA</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+  <link rel="preload" href="assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/base.css" />
+  <link rel="stylesheet" href="css/layout.css" />
+  <link rel="stylesheet" href="css/components.css" />
+  <link rel="stylesheet" href="css/pages/login.css" />
+  <link rel="stylesheet" href="css/acabado.css" />
+  <link rel="stylesheet" href="css/motion.css" />
+  <script src="tema.js"></script>
+  <script src="ui.js" defer></script>
+  <script src="login.js" defer></script>
+</head>
+<body class="login-body">
+  <div class="tema-flotante compacto" data-selector-tema></div>
+  <main class="login-shell">
+    <section class="login-marca" aria-label="VALIA">
+      <div class="login-malla" aria-hidden="true"><i></i><i></i><i></i></div>
+      <img class="login-agua" src="assets/valia-sello.svg" alt="" aria-hidden="true" />
 
-        <div class="login-brand-copy">
-          <span class="eyebrow login-eyebrow">ACCESO SEGURO</span>
-          <h1>Planillas más claras.<br /><span>Procesos más seguros.</span></h1>
-          <p>Accede al espacio de tu organización para cargar, revisar y dar seguimiento a las planillas procesadas por VALIA.</p>
-        </div>
+      <div class="marca">
+        <img src="assets/valia-sello.svg" width="34" height="34" alt="" />
+        <span class="marca-texto">
+          <strong>VALIA</strong>
+          <small>Validación Inteligente Automatizada</small>
+        </span>
+      </div>
 
-        <div class="login-brand-footer">
-          <span class="login-dot" aria-hidden="true"></span>
-          Sesión protegida y asociada a tu organización
-        </div>
-      </section>
+      <div class="login-titular">
+        <span class="rotulo">Acceso seguro</span>
+        <h1>
+          <span class="linea">Planillas más claras.</span>
+          <span class="linea tenue">Procesos más seguros.</span>
+        </h1>
+        <p>Accede al espacio de tu organización para cargar, revisar y dar seguimiento a las planillas procesadas por VALIA.</p>
+      </div>
 
-      <section class="login-panel">
-        <div class="login-card">
-          <div class="login-card-heading">
-            <span class="login-kicker">PORTAL VALIA</span>
-            <h2>Iniciar sesión</h2>
-            <p>Ingresa con las credenciales asignadas a tu cuenta de empresa.</p>
+      <ul class="login-puntos">
+        <li><svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#escudo-check"></use></svg><span>Huella SHA-256 de cada archivo recibido</span></li>
+        <li><svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#bitacora"></use></svg><span>Bitácora de cada acción sobre la planilla</span></li>
+        <li><svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#candado"></use></svg><span>Sesión protegida y asociada a tu organización</span></li>
+      </ul>
+    </section>
+
+    <section class="login-panel">
+      <div class="login-caja" id="login-caja">
+        <img class="login-sello-movil" src="assets/valia-sello-color.svg" width="40" height="40" alt="VALIA" />
+        <header class="login-encabezado">
+          <span class="rotulo acento">Portal VALIA</span>
+          <h2>Iniciar sesión</h2>
+          <p>Ingresa con las credenciales asignadas a tu cuenta de empresa.</p>
+        </header>
+
+        <form id="login-form" class="login-form" novalidate>
+          <div class="login-campo">
+            <label for="email">Correo electrónico</label>
+            <div class="login-entrada">
+              <svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#sobre"></use></svg>
+              <input id="email" name="email" type="email" inputmode="email" autocomplete="username" placeholder="usuario@empresa.com" maxlength="255" required />
+            </div>
           </div>
 
-          <form id="login-form" class="login-form" novalidate>
-            <div class="login-field">
-              <label for="email">Correo electrónico</label>
-              <div class="login-input-wrap">
-                <span class="login-input-icon" aria-hidden="true">@</span>
-                <input
-                  id="email"
-                  name="email"
-                  type="email"
-                  inputmode="email"
-                  autocomplete="username"
-                  placeholder="usuario@empresa.com"
-                  maxlength="255"
-                  required
-                />
-              </div>
+          <div class="login-campo">
+            <label for="password">Contraseña</label>
+            <div class="login-entrada">
+              <svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#candado"></use></svg>
+              <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Ingresa tu contraseña" maxlength="128" required />
+              <button id="toggle-password" class="login-ver" type="button" aria-label="Mostrar contraseña" aria-pressed="false">
+                <svg class="icono" aria-hidden="true" focusable="false"><use id="toggle-password-icono" href="assets/icons.svg#ojo"></use></svg>
+              </button>
             </div>
-
-            <div class="login-field">
-              <div class="login-label-row">
-                <label for="password">Contraseña</label>
-              </div>
-              <div class="login-input-wrap">
-                <span class="login-input-icon" aria-hidden="true">••</span>
-                <input
-                  id="password"
-                  name="password"
-                  type="password"
-                  autocomplete="current-password"
-                  placeholder="Ingresa tu contraseña"
-                  maxlength="128"
-                  required
-                />
-                <button id="toggle-password" class="login-password-toggle" type="button" aria-label="Mostrar contraseña">Mostrar</button>
-              </div>
-            </div>
-
-            <div id="status" class="status login-status" role="status" aria-live="polite" hidden></div>
-
-            <button id="submit" type="submit" class="primary login-submit">
-              <span class="login-submit-text">Entrar a VALIA</span>
-              <span class="login-submit-arrow" aria-hidden="true">→</span>
-            </button>
-          </form>
-
-          <div class="login-help">
-            <strong>¿No puedes acceder?</strong>
-            <span>Verifica tu correo institucional o contacta al administrador de tu organización.</span>
           </div>
-        </div>
 
-        <p class="login-legal">VALIA · Validación Inteligente Automatizada</p>
-      </section>
-    </main>
-  </body>
+          <div id="status" class="status login-status" role="status" aria-live="polite" hidden></div>
+
+          <button id="submit" type="submit" class="primary acento login-submit">
+            <span class="login-submit-text">Entrar a VALIA</span>
+            <svg class="icono s flecha" aria-hidden="true" focusable="false"><use href="assets/icons.svg#flecha-der"></use></svg>
+          </button>
+        </form>
+
+        <p class="login-ayuda"><strong>¿No puedes acceder?</strong> Verifica tu correo institucional o contacta al administrador de tu organización.</p>
+      </div>
+
+      <p class="login-legal">VALIA · Validación Inteligente Automatizada</p>
+    </section>
+  </main>
+</body>
 </html>

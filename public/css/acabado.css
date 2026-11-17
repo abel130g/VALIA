@@ -1,0 +1,191 @@
+/* ============================================================
+   VALIA · Acabado
+   Profundidad y detalle sobre el sistema base: fondo ambiental,
+   bisel de las tarjetas, luz que sigue al cursor, cifras y barras.
+   Va después de las hojas de página; funciona en claro y oscuro.
+   ============================================================ */
+@layer pages {
+  /* ---------- Fondo ambiental ---------- */
+  body.app::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(56% 44% at 30% -10%, var(--halo-a), transparent 70%),
+      radial-gradient(44% 40% at 100% -6%, var(--halo-b), transparent 72%);
+  }
+
+  html {
+    scrollbar-color: var(--gris-300) transparent;
+  }
+
+  /* ---------- Tarjetas: bisel superior y luz del cursor ---------- */
+  .tarjeta {
+    --mx: 50%;
+    --my: -200px;
+    background-color: var(--superficie);
+    background-image: var(--brillo-tarjeta);
+    box-shadow: 0 0 0 1px var(--linea), var(--sombra-2), inset 0 1px 0 var(--bisel);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .tarjeta.con-luz {
+      background-image:
+        radial-gradient(440px circle at var(--mx) var(--my), var(--luz), transparent 62%),
+        var(--brillo-tarjeta);
+    }
+  }
+
+  /* ---------- Cabecera de página ---------- */
+  .pagina-cabecera {
+    position: relative;
+  }
+
+  [data-pagina="historial"] .pagina-cabecera h1,
+  [data-pagina="perfil"] .pagina-cabecera h1,
+  [data-pagina="bitacora"] .pagina-cabecera h1 {
+    font-size: clamp(1.875rem, 1.35rem + 1.15vw, 2.375rem);
+    line-height: 1.08;
+    letter-spacing: -0.04em;
+  }
+
+  .pagina-cabecera .rotulo.acento {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--e-2);
+  }
+
+  .pagina-cabecera .rotulo.acento::before {
+    content: "";
+    width: 18px;
+    height: 1.5px;
+    border-radius: 2px;
+    background: currentColor;
+    opacity: 0.7;
+  }
+
+  /* ---------- Franja de cifras ---------- */
+  .metrica {
+    padding: var(--e-5) var(--e-5) calc(var(--e-5) + 2px);
+  }
+
+  .metrica strong {
+    font-size: 2.25rem;
+    letter-spacing: -0.045em;
+    line-height: 1;
+    margin-top: var(--e-1);
+  }
+
+  .metrica-nombre i {
+    box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 14%, transparent);
+  }
+
+  .metrica.warning .metrica-nombre i { color: var(--ambar); }
+  .metrica.info .metrica-nombre i { color: var(--marino-500); }
+  .metrica.success .metrica-nombre i { color: var(--verde-500); }
+
+  /* El filtro activo se marca con fondo y un punto de luz, no con otra línea sobre la barra */
+  .metrica[aria-pressed="true"]::after {
+    content: none;
+  }
+
+  .metrica[aria-pressed="true"] {
+    background: linear-gradient(180deg, transparent, var(--tinte));
+  }
+
+  .metrica[aria-pressed="true"] .metrica-nombre {
+    color: var(--titulo);
+  }
+
+  /* Reparto de estados: una sola barra bajo las cifras */
+  .metricas-barra {
+    grid-column: 1 / -1;
+    display: flex;
+    gap: 2px;
+    height: 3px;
+    background: var(--gris-100);
+  }
+
+  .metricas-barra i {
+    flex: var(--peso, 0) 1 0;
+    min-width: 0;
+    transition: flex-grow 700ms var(--ease-out);
+  }
+
+  .metricas-barra i[data-seg="pendiente"] { background: var(--ambar); }
+  .metricas-barra i[data-seg="corregida"] { background: var(--marino-500); }
+  .metricas-barra i[data-seg="completada"] { background: var(--verde-500); }
+  .metricas-barra i[data-seg="rechazada"] { background: var(--peligro); }
+
+  /* ---------- Filas del historial ---------- */
+  .planilla-fila {
+    position: relative;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .planilla-fila:hover {
+      background-color: var(--tinte);
+    }
+
+    .planilla-fila:hover .archivo-tipo {
+      transform: translateY(-1px) scale(1.04);
+    }
+  }
+
+  .archivo-tipo {
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 4px 10px -6px rgb(0 0 0 / 0.5);
+    transition: transform var(--dur-2) var(--ease-out);
+  }
+
+  /* ---------- Cabecera de la app ---------- */
+  .user-avatar {
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 0 0 2px var(--superficie), 0 0 0 3px var(--linea-fuerte);
+  }
+
+  /* ---------- Acceso: trama de puntos tras el formulario ---------- */
+  .login-panel {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .login-panel::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-image: radial-gradient(var(--linea-fuerte) 1px, transparent 1.2px);
+    background-size: 22px 22px;
+    -webkit-mask-image: radial-gradient(70% 60% at 50% 46%, transparent 38%, #000 100%);
+    mask-image: radial-gradient(70% 60% at 50% 46%, transparent 38%, #000 100%);
+    opacity: 0.7;
+    pointer-events: none;
+  }
+
+  /* ---------- Tema oscuro: detalles propios ---------- */
+  [data-tema="oscuro"] .app-header.con-scroll {
+    box-shadow: 0 10px 30px -18px rgb(0 0 0 / 0.9);
+  }
+
+  [data-tema="oscuro"] .atencion {
+    background: linear-gradient(100deg, var(--aviso-fondo), var(--superficie) 75%);
+  }
+
+  [data-tema="oscuro"] .login-panel {
+    background:
+      radial-gradient(70% 50% at 100% 0%, rgb(32 166 122 / 0.1), transparent 70%),
+      var(--gris-50);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .metricas-barra i,
+    .archivo-tipo {
+      transition: none;
+    }
+
+    .planilla-fila:hover .archivo-tipo {
+      transform: none;
+    }
+  }
+}

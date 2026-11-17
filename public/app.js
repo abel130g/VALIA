@@ -1,7 +1,10 @@
 // Servir public/ desde la misma API permite usar una URL relativa sin CORS.
 const ENDPOINT = '/api/planillas';
 const MAX_BYTES = 15 * 1024 * 1024;
+const TIEMPO_MAXIMO_MS = 120000;
 const $ = id => document.getElementById(id);
+const UI = window.ValiaUI;
+
 let selected = null;
 let busy = false;
 
@@ -18,6 +21,16 @@ function clearSelection() {
   $('submit').disabled = true;
 }
 
+function extension(nombre) {
+  const m = /\.([a-z0-9]+)$/i.exec(nombre || '');
+  return m ? m[1].toLowerCase() : '';
+}
+
+function tamanoLegible(bytes) {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toLocaleString('es', { maximumFractionDigits: 1 })} MB`;
+  return `${(bytes / 1024).toLocaleString('es', { maximumFractionDigits: 1 })} KB`;
+}
+
 function choose(files) {
   if (busy) return;
   clearSelection();
@@ -29,8 +42,11 @@ function choose(files) {
   if (file.size > MAX_BYTES) return status('El archivo supera el máximo de 15 MB. Selecciona uno más pequeño.', 'error');
   if (!file.size) return status('El archivo está vacío. Selecciona una planilla con contenido.', 'error');
   selected = file;
+  const ext = extension(file.name);
+  $('file-type').textContent = ext.toUpperCase();
+  $('file-type').dataset.tipo = ext;
   $('file-name').textContent = file.name;
-  $('file-size').textContent = `${(file.size / 1024).toLocaleString('es', { maximumFractionDigits: 1 })} KB · Listo para enviar`;
+  $('file-size').textContent = `${tamanoLegible(file.size)} · Listo para enviar`;
   $('selection').hidden = false;
   $('submit').disabled = false;
 }
@@ -42,29 +58,219 @@ for (const name of ['dragenter', 'dragover']) $('dropzone').addEventListener(nam
 for (const name of ['dragleave', 'drop']) $('dropzone').addEventListener(name, event => { event.preventDefault(); $('dropzone').classList.remove('drag'); });
 $('dropzone').addEventListener('drop', event => choose(Array.from(event.dataTransfer.files)));
 
+// ============================================================
+// PROCESO DE CARGA
+// Etapa 1 (subida): porcentaje real del envío del archivo.
+// Etapa 2 (validación): indeterminada. Se describe lo que VALIA hace,
+// sin inventar un porcentaje que el servidor no informa.
+// ============================================================
+
+const PASOS_VALIDACION = [
+  'Leyendo el archivo.',
+  'Registrando la huella de integridad.',
+  'Validando documentos y números de Seguro Social.',
+  'Revisando las cuotas de la CSS.',
+  'Los archivos grandes pueden tardar hasta dos minutos.'
+];
+
+let rotacion = null;
+
+function mostrarVista(vista) {
+  $('upload-form').hidden = vista !== 'formulario';
+  $('proceso').hidden = vista !== 'proceso';
+  $('resultado').hidden = vista !== 'resultado';
+}
+
+function marcarPaso(actual) {
+  const orden = ['subida', 'validacion', 'resultado'];
+  const i = orden.indexOf(actual);
+  document.querySelectorAll('.proceso-pasos li').forEach(li => {
+    const j = orden.indexOf(li.dataset.paso);
+    li.classList.toggle('hecho', j < i);
+    li.classList.toggle('activo', j === i);
+  });
+}
+
+function detalleProceso(texto) {
+  const el = $('proceso-detalle');
+  el.textContent = texto;
+  UI.animarClase(el, 'cambia');
+}
+
+function etapaSubida() {
+  mostrarVista('proceso');
+  marcarPaso('subida');
+  $('proceso-titulo').textContent = 'Subiendo archivo';
+  $('proceso-detalle').textContent = 'Enviando tu planilla a VALIA.';
+  const barra = $('proceso-barra');
+  barra.classList.remove('indeterminado');
+  barra.setAttribute('aria-valuenow', '0');
+  barra.firstElementChild.style.transform = 'scaleX(0)';
+}
+
+function avanceSubida(fraccion) {
+  const barra = $('proceso-barra');
+  const pct = Math.round(fraccion * 100);
+  barra.setAttribute('aria-valuenow', String(pct));
+  barra.firstElementChild.style.transform = `scaleX(${fraccion})`;
+  $('proceso-detalle').textContent = `${pct} % enviado`;
+}
+
+function etapaValidacion() {
+  if (rotacion) return;
+  marcarPaso('validacion');
+  $('proceso-titulo').textContent = 'Validando la planilla';
+  const barra = $('proceso-barra');
+  barra.firstElementChild.style.transform = '';
+  barra.classList.add('indeterminado');
+  barra.removeAttribute('aria-valuenow');
+  barra.setAttribute('aria-label', 'Validación en curso');
+
+  let i = 0;
+  detalleProceso(PASOS_VALIDACION[0]);
+  rotacion = setInterval(() => {
+    if (i >= PASOS_VALIDACION.length - 1) { clearInterval(rotacion); return; }
+    i += 1;
+    detalleProceso(PASOS_VALIDACION[i]);
+  }, 3800);
+}
+
+function detenerRotacion() {
+  clearInterval(rotacion);
+  rotacion = null;
+}
+
+/** Envía el archivo con XMLHttpRequest para conocer el avance real de la subida. */
+function enviar(archivo) {
+  return new Promise((resolver, rechazar) => {
+    const cuerpo = new FormData();
+    cuerpo.append('archivo', archivo);
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', ENDPOINT);
+    xhr.responseType = 'blob';
+    xhr.timeout = TIEMPO_MAXIMO_MS;
+
+    xhr.upload.addEventListener('progress', e => { if (e.lengthComputable) avanceSubida(e.loaded / e.total); });
+    xhr.upload.addEventListener('load', etapaValidacion);
+
+    xhr.addEventListener('load', () => resolver(xhr));
+    xhr.addEventListener('error', () => rechazar(new TypeError('red')));
+    xhr.addEventListener('timeout', () => rechazar(Object.assign(new Error('timeout'), { name: 'AbortError' })));
+    xhr.addEventListener('abort', () => rechazar(Object.assign(new Error('abort'), { name: 'AbortError' })));
+    xhr.send(cuerpo);
+  });
+}
+
+async function leerJSON(xhr) {
+  try {
+    return JSON.parse(await xhr.response.text());
+  } catch {
+    return null;
+  }
+}
+
+function descargarBlob(blob, nombre) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = nombre;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ============================================================
+// RESULTADO
+// ============================================================
+
+function enlace(texto, href, clase) {
+  const a = document.createElement('a');
+  a.className = clase;
+  a.href = href;
+  a.textContent = texto;
+  return a;
+}
+
+function pintarResultado({ tipo, titulo, texto, dato, acciones }) {
+  const caja = $('resultado');
+  caja.className = `resultado ${tipo}`;
+  caja.replaceChildren();
+
+  const marca = document.createElement('div');
+  marca.className = 'resultado-marca';
+  if (tipo === 'exito') marca.innerHTML = UI.sello('ok', true); // SVG constante, sin datos externos
+  else marca.appendChild(UI.nodoIcono('alerta'));
+
+  const h = document.createElement('h3');
+  h.textContent = titulo;
+  const p = document.createElement('p');
+  p.textContent = texto;
+  caja.append(marca, h, p);
+
+  if (dato) {
+    const d = document.createElement('span');
+    d.className = 'resultado-dato';
+    d.textContent = dato;
+    caja.appendChild(d);
+  }
+
+  const fila = document.createElement('div');
+  fila.className = 'resultado-acciones';
+  fila.append(...acciones);
+  caja.appendChild(fila);
+
+  marcarPaso('resultado');
+  mostrarVista('resultado');
+  caja.classList.add('escala');
+  caja.focus();
+}
+
+function botonOtraCarga() {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'ghost';
+  b.textContent = 'Cargar otra planilla';
+  b.addEventListener('click', () => {
+    mostrarVista('formulario');
+    $('file').focus();
+  });
+  return b;
+}
+
+function irARevision(id, nombre) {
+  try { sessionStorage.setItem(`valia:titulo:${id}`, nombre || ''); } catch { /* sin almacenamiento */ }
+  location.href = `revision.html?id=${encodeURIComponent(id)}`;
+}
+
+// ============================================================
+// ENVÍO
+// ============================================================
+
 $('upload-form').addEventListener('submit', async event => {
   event.preventDefault();
   if (!selected || busy) return;
 
   busy = true;
   $('controls').disabled = true;
-  $('submit').textContent = 'Enviando…';
-  status('Enviando archivo. Espera la confirmación de recepción.');
+  status('');
+  etapaSubida();
 
-  const body = new FormData();
-  body.append('archivo', selected);
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 120000);
+  const archivo = selected;
 
   try {
-    const response = await fetch(ENDPOINT, { method: 'POST', body, signal: controller.signal });
+    const xhr = await enviar(archivo);
+    detenerRotacion();
+
+    if (xhr.status === 401) { window.ValiaAuth.sesionExpirada(); return; }
+    if (xhr.status === 403) window.ValiaAuth.avisoSinPermiso();
 
     // ---------------------------------------------
-    // PLANILLA CON ERRORES → redirigir a revisión
+    // PLANILLA CON ERRORES → revisión
     // ---------------------------------------------
-    if (response.status === 422) {
-      const data = await response.json().catch(() => null);
+    if (xhr.status === 422) {
+      const data = await leerJSON(xhr);
 
       if (data && data.requiereRevision && data.id) {
         const e = Number(data.totalErrores || 0);
@@ -72,15 +278,23 @@ $('upload-form').addEventListener('submit', async event => {
         const partes = [];
         if (e > 0) partes.push(`${e} ${e === 1 ? 'error de datos' : 'errores de datos'}`);
         if (a > 0) partes.push(`${a} ${a === 1 ? 'anomalía de cálculo CSS' : 'anomalías de cálculo CSS'}`);
-        status(
-          `Planilla recibida. Encontramos ${partes.join(' y ') || 'puntos por revisar'}. Te llevamos al panel de revisión…`,
-          'warning'
-        );
 
-        setTimeout(() => {
-          location.href = `revision.html?id=${encodeURIComponent(data.id)}`;
-        }, 1500);
+        const ir = document.createElement('button');
+        ir.type = 'button';
+        ir.className = 'primary';
+        ir.textContent = 'Ir a la revisión';
+        ir.addEventListener('click', () => irARevision(data.id, archivo.name));
 
+        pintarResultado({
+          tipo: 'revisar',
+          titulo: 'Planilla recibida',
+          texto: `Encontramos ${partes.join(' y ') || 'puntos por revisar'}. Te llevamos al panel de revisión…`,
+          dato: archivo.name,
+          acciones: [ir]
+        });
+        clearSelection();
+
+        setTimeout(() => irARevision(data.id, archivo.name), 1800);
         return;
       }
 
@@ -88,38 +302,39 @@ $('upload-form').addEventListener('submit', async event => {
       throw new Error(window.ValiaMensajes.mensajeSeguro(422, data));
     }
 
-    if (!response.ok) {
-      const data = await response.json().catch(() => null);
+    if (xhr.status < 200 || xhr.status >= 300) {
+      const data = await leerJSON(xhr);
       // Nunca se muestra el código HTTP ni detalles internos al empleador.
-      throw new Error(window.ValiaMensajes.mensajeSeguro(response.status, data));
+      throw new Error(window.ValiaMensajes.mensajeSeguro(xhr.status, data));
     }
 
     // ---------------------------------------------
     // PLANILLA OK → descarga inmediata
     // ---------------------------------------------
-    const blob = await response.blob();
-    const disposition = response.headers.get('Content-Disposition') || '';
+    const disposition = xhr.getResponseHeader('Content-Disposition') || '';
     const match = disposition.match(/filename="?([^"]+)"?/i);
     const filename = match ? match[1] : 'resultado.xlsx';
+    descargarBlob(xhr.response, filename);
 
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    const planillaId = xhr.getResponseHeader('X-Planilla-Id') || '';
+    const acciones = [];
+    if (planillaId) acciones.push(enlace('Ver la planilla', `revision.html?id=${encodeURIComponent(planillaId)}`, 'primary'));
+    else acciones.push(enlace('Ir a mis planillas', 'dashboard.html', 'primary'));
+    acciones.push(botonOtraCarga());
 
-    const planillaId = response.headers.get('X-Planilla-Id') || '';
-    status(
-      `Planilla validada sin errores. Descarga iniciada: ${filename}. Quedó registrada en «Mis planillas»${planillaId ? ` (ID ${planillaId.slice(0, 8)}…)` : ''}.`,
-      'success'
-    );
+    pintarResultado({
+      tipo: 'exito',
+      titulo: 'Planilla validada sin errores',
+      texto: `Descarga iniciada. Quedó registrada en «Mis planillas»${planillaId ? ` (ID ${planillaId.slice(0, 8)}…)` : ''}.`,
+      dato: filename,
+      acciones
+    });
 
     clearSelection();
 
   } catch (error) {
+    detenerRotacion();
+    mostrarVista('formulario');
     status(
       error.name === 'AbortError'
         ? 'VALIA tardó demasiado en responder. Antes de reenviar, revisa «Mis planillas» para confirmar si la carga se registró.'
@@ -128,12 +343,10 @@ $('upload-form').addEventListener('submit', async event => {
           : error.message,
       'error'
     );
+    $('status').focus();
   } finally {
-    clearTimeout(timer);
     busy = false;
     $('controls').disabled = false;
     $('submit').disabled = !selected;
-    $('submit').textContent = 'Enviar planilla ↗';
-    $('status').focus();
   }
 });

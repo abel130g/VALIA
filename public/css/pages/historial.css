@@ -1,0 +1,406 @@
+/* ============================================================
+   VALIA · Mis planillas (historial)
+   ============================================================ */
+@layer pages {
+  /* ---------- Franja de cifras ---------- */
+  .metricas {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    overflow: hidden;
+  }
+
+  .metrica {
+    position: relative;
+    display: grid;
+    gap: var(--e-1);
+    padding: var(--e-4) var(--e-5);
+    text-align: left;
+    transition: background-color var(--dur-2) var(--ease-out);
+  }
+
+  .metrica + .metrica::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: var(--e-4);
+    bottom: var(--e-4);
+    width: 1px;
+    background: var(--linea);
+  }
+
+  .metrica-nombre {
+    display: flex;
+    align-items: center;
+    gap: var(--e-2);
+    color: var(--texto-2);
+    font-size: var(--t-13);
+    font-weight: 500;
+  }
+
+  .metrica-nombre i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--gris-400);
+  }
+
+  .metrica.warning .metrica-nombre i {
+    background: var(--ambar);
+  }
+
+  .metrica.info .metrica-nombre i {
+    background: var(--marino-500);
+  }
+
+  .metrica.success .metrica-nombre i {
+    background: var(--verde-500);
+  }
+
+  .metrica strong {
+    color: var(--titulo);
+    font-size: var(--t-28);
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+  }
+
+  .metrica:focus-visible {
+    outline-offset: -3px;
+    border-radius: var(--radio-l);
+  }
+
+  .metrica[aria-pressed="true"] {
+    background: var(--gris-25);
+  }
+
+  .metrica[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    left: var(--e-5);
+    right: var(--e-5);
+    bottom: 0;
+    height: 2px;
+    border-radius: 2px 2px 0 0;
+    background: var(--verde-500);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .metrica:hover {
+      background: var(--gris-25);
+    }
+  }
+
+  /* ---------- Requiere atención ---------- */
+  .atencion {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--e-4);
+    margin-top: var(--e-4);
+    padding: var(--e-4) var(--e-5);
+    border-radius: var(--radio-l);
+    background: linear-gradient(100deg, var(--aviso-fondo), var(--superficie) 70%);
+    box-shadow: 0 0 0 1px var(--aviso-borde), var(--sombra-1);
+  }
+
+  .atencion-icono {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radio-m);
+    background: var(--superficie);
+    color: var(--aviso);
+    box-shadow: 0 0 0 1px var(--aviso-borde);
+  }
+
+  .atencion-copia strong {
+    color: var(--titulo);
+    font-size: var(--t-16);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .atencion-copia p {
+    color: var(--gris-600);
+    font-size: var(--t-13);
+  }
+
+  /* ---------- Panel del historial ---------- */
+  .panel {
+    margin-top: var(--e-4);
+    overflow: clip;
+  }
+
+  .panel-cabecera {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--e-3);
+    padding: var(--e-4) var(--e-5) var(--e-3);
+  }
+
+  .panel-sub {
+    color: var(--texto-2);
+    font-size: var(--t-13);
+  }
+
+  .panel-filtros {
+    padding: 0 var(--e-5) var(--e-4);
+    border-bottom: 1px solid var(--linea);
+  }
+
+  /* ---------- Filtros de supervisión (solo auditor) ---------- */
+  .filtros-auditor {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--e-2) var(--e-3);
+    margin-top: var(--e-3);
+  }
+
+  .filtros-auditor select.campo {
+    min-width: 180px;
+  }
+
+  .filtro-fecha {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--e-2);
+  }
+
+  .filtro-fecha > span {
+    color: var(--texto-2);
+    font-size: var(--t-12);
+    font-weight: 500;
+  }
+
+  .filtros-auditor input[type="date"].campo {
+    width: auto;
+    min-width: 150px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* El icono del calendario hereda el contraste del tema activo. */
+  .filtros-auditor input[type="date"]::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.7;
+  }
+
+  /* ---------- Filas ---------- */
+  .planilla-lista {
+    display: grid;
+  }
+
+  .planilla-fila {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) 112px 168px 96px 232px;
+    align-items: center;
+    gap: var(--e-4);
+    padding: var(--e-3) var(--e-5);
+    border-bottom: 1px solid var(--linea);
+    transition: background-color var(--dur-2) var(--ease-out);
+  }
+
+  .planilla-fila:last-child {
+    border-bottom: 0;
+  }
+
+  .planilla-fila.alterada {
+    background: linear-gradient(90deg, rgb(173 34 25 / 0.06), transparent 40%);
+    box-shadow: inset 3px 0 0 var(--peligro);
+  }
+
+  .planilla-cuerpo {
+    display: grid;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .planilla-nombre {
+    justify-self: start;
+    max-width: 100%;
+    overflow: hidden;
+    color: var(--titulo);
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .planilla-meta {
+    overflow: hidden;
+    color: var(--texto-2);
+    font-size: var(--t-13);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .planilla-meta.tenue {
+    color: var(--texto-3);
+    font-size: var(--t-12);
+  }
+
+  .planilla-meta .sep {
+    margin: 0 5px;
+    color: var(--gris-300);
+  }
+
+  .planilla-meta .problema {
+    color: var(--aviso);
+    font-weight: 500;
+  }
+
+  .id-copiar {
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: var(--gris-600);
+    font-family: var(--mono);
+    font-size: var(--t-12);
+    transition: background-color var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out);
+  }
+
+  .planilla-estado {
+    justify-self: start;
+  }
+
+  .planilla-fecha {
+    color: var(--texto-2);
+    font-size: var(--t-13);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .planilla-acciones {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--e-2);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .planilla-fila:hover {
+      background-color: var(--gris-25);
+    }
+
+    .planilla-nombre:hover {
+      color: var(--enlace);
+      text-decoration: underline;
+      text-decoration-color: var(--gris-300);
+      text-underline-offset: 3px;
+    }
+
+    .id-copiar:hover {
+      background: var(--gris-100);
+      color: var(--titulo);
+    }
+
+    /* Las acciones secundarias se atenúan hasta que la fila recibe atención */
+    .planilla-acciones .secundaria {
+      opacity: 0.45;
+      transition: opacity var(--dur-2) var(--ease-out), background-color var(--dur-2) var(--ease-out), transform var(--dur-1) var(--ease-out);
+    }
+
+    .planilla-fila:hover .secundaria,
+    .planilla-fila:focus-within .secundaria {
+      opacity: 1;
+    }
+  }
+
+  /* Esqueleto de fila */
+  .fila-esqueleto {
+    height: 40px;
+    margin: var(--e-3) var(--e-5);
+    border-radius: var(--radio-m);
+  }
+
+  .historial-main .vacio {
+    padding-top: var(--e-8);
+    padding-bottom: var(--e-8);
+  }
+
+  /* ---------- Adaptación ---------- */
+  @media (max-width: 1180px) {
+    .planilla-fila {
+      grid-template-columns: 40px minmax(0, 1fr) auto auto;
+      grid-template-areas:
+        "tipo cuerpo estado acciones"
+        "tipo cuerpo integridad acciones";
+      row-gap: var(--e-1);
+    }
+
+    .planilla-fila > .archivo-tipo { grid-area: tipo; }
+    .planilla-cuerpo { grid-area: cuerpo; }
+    .planilla-estado { grid-area: estado; justify-self: end; }
+    .planilla-integridad { grid-area: integridad; justify-self: end; }
+    .planilla-acciones { grid-area: acciones; min-width: 0; }
+    .planilla-fecha { display: none; }
+  }
+
+  @media (max-width: 700px) {
+    .metricas {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .metrica:nth-child(3)::before {
+      display: none;
+    }
+
+    .metrica:nth-child(n + 3) {
+      border-top: 1px solid var(--linea);
+    }
+
+    .atencion {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    .atencion .primary {
+      grid-column: 1 / -1;
+    }
+
+    .panel-cabecera,
+    .panel-filtros {
+      padding-left: var(--e-4);
+      padding-right: var(--e-4);
+    }
+
+    .filtros-auditor > label {
+      width: 100%;
+    }
+
+    .filtro-fecha > span {
+      min-width: 3.5em;
+    }
+
+    .filtros-auditor input[type="date"].campo {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .planilla-fila {
+      grid-template-columns: 40px minmax(0, 1fr);
+      grid-template-areas:
+        "tipo cuerpo"
+        "estado estado"
+        "acciones acciones";
+      padding: var(--e-4);
+    }
+
+    .planilla-estado {
+      justify-self: start;
+    }
+
+    .planilla-integridad {
+      grid-area: estado;
+      justify-self: end;
+    }
+
+    .planilla-acciones {
+      justify-content: flex-start;
+    }
+
+    .planilla-meta {
+      white-space: normal;
+    }
+  }
+}
