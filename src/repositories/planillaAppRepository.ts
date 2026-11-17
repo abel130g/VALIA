@@ -22,7 +22,7 @@ function objeto(value: unknown): Record<string, any> {
     : {};
 }
 
-function estadoAplicacion(codigo: string): EstadoPlanilla {
+export function estadoAplicacion(codigo: string): EstadoPlanilla {
   switch (String(codigo || "").toUpperCase()) {
     case "COMPLETADA":
       return "completada";
@@ -37,7 +37,7 @@ function estadoAplicacion(codigo: string): EstadoPlanilla {
   }
 }
 
-function periodoDesdeColumnas(mes: unknown, anio: unknown): string {
+export function periodoDesdeColumnas(mes: unknown, anio: unknown): string {
   const m = Number(mes);
   const a = Number(anio);
   if (Number.isInteger(a) && Number.isInteger(m) && m >= 1 && m <= 12) {

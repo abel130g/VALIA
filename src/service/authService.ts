@@ -28,6 +28,10 @@ const HASH_FALSO = bcrypt.hashSync("relleno-no-existe", 10);
 
 export const ROLES_PLANILLAS = ["ELABORADOR_EMPRESA", "ADMIN_EMPRESA"];
 
+// PB-11: consulta transversal y de solo lectura (rutas GET de /api/auditoria).
+// No se mezcla con ROLES_PLANILLAS: el auditor no debe llegar a rutas que escriben.
+export const ROLES_AUDITORIA = ["AUDITOR_CSS"];
+
 const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
 
 const MAX_INTENTOS = 5;
