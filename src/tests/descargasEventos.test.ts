@@ -15,6 +15,20 @@ import { pool } from '../db/pool';
 // generarExcelSIPE exporta con getters no configurables; se falla XLSX.write, que es lo que usa por dentro.
 const XLSX = require('xlsx');
 
+// Sin red ni clave real: el CSV pasa por Gemini para mapear columnas, y en el CI no hay
+// GEMINI_API_KEY (la carga respondía 500). Se fija una clave falsa y se simula el modelo:
+// cada encabezado se mapea a sí mismo (los CSV del dataset ya usan los nombres estándar).
+// Así las pruebas tampoco gastan llamadas reales a Gemini.
+process.env.GEMINI_API_KEY = 'clave-falsa-para-pruebas';
+const { GoogleGenerativeAI } = require('@google/generative-ai');
+const geminiFalso = () => ({
+  generateContent: async (partes: string[]) => {
+    const encabezados: string[] = JSON.parse(partes[0].match(/\[\s*"[\s\S]*?\]/)![0]);
+    const mapeo = Object.fromEntries(encabezados.map((e) => [e, e]));
+    return { response: { candidates: [], text: () => JSON.stringify(mapeo) } };
+  },
+});
+
 // Como en trazabilidad.test.ts: los eventos no se pueden borrar (009), así que
 // las pruebas usan el usuario del seed de desarrollo y dejan sus eventos en la bitácora.
 const EMAIL = process.env.USUARIO_A || 'carlos@tecnologiaistmena.com';
@@ -28,6 +42,7 @@ let cookie = '';
 const creadas = new Set<string>();
 
 before(async () => {
+  mock.method(GoogleGenerativeAI.prototype, 'getGenerativeModel', geminiFalso);
   // PORT=0: el sistema operativo asigna un puerto libre y no choca con npm run dev.
   process.env.PORT = '0';
   servidor = require('../server').servidor; // require: la prueba fija PORT antes de cargar el servidor
@@ -44,6 +59,7 @@ before(async () => {
 });
 
 after(async () => {
+  mock.restoreAll();
   await pool.query('DELETE FROM valia.planillas WHERE id = ANY($1)', [[...creadas]]);
   servidor.closeAllConnections();
   await new Promise((ok) => servidor.close(ok));
