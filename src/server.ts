@@ -3,7 +3,7 @@ import express from "express";
 import multer from "multer";
 import { randomUUID } from "crypto";
 
-import { procesarArchivo } from "./service/planillaService";
+import { procesarArchivo, problemasDePlanilla } from "./service/planillaService";
 import { ErrorProcesamiento } from "./service/errores";
 import { ErrorGemini } from "./service/geminiMapper";
 import { verificarPlanilla } from "./service/calculosCSS";
@@ -111,10 +111,16 @@ function responderError(res: express.Response, error: unknown) {
 }
 
 function recalcularCSS(planilla: PlanillaGuardada) {
+  // PB-19: la tasa patronal sale del período del documento. Las planillas
+  // anteriores no guardan `periodoDetectado`: se usa su `periodo` (y como
+  // tampoco traen cuota patronal declarada, esa queda "No verificable").
+  const periodoTasa =
+    planilla.periodoDetectado !== undefined ? planilla.periodoDetectado : planilla.periodo;
   const resumen = verificarPlanilla(
     planilla.empleados,
     planilla.declarados ?? [],
-    planilla.filas
+    planilla.filas,
+    periodoTasa
   );
   planilla.verificacionCSS = resumen.verificaciones;
   planilla.totalAnomalias = resumen.totalAnomalias;
@@ -202,8 +208,12 @@ app.post("/api/planillas", (req, res) => {
       const todosLosErrores = validados.flatMap((v) => v.errores);
       const empleados = validados.map((v) => v.empleado);
       const filas = validados.map((v) => v.fila);
-      const resumenCSS = verificarPlanilla(empleados, estandar.declarados, filas);
-      
+      const resumenCSS = verificarPlanilla(empleados, estandar.declarados, filas, estandar.periodoDetectado);
+      // PB-19 / HU-02: problemas de la planilla entera (hoy, el período faltante en un PDF).
+      // Se reportan pero NO bloquean la descarga: no hay aún pantalla ni ruta para
+      // corregir el período (pregunta abierta al SM). Por eso no suman a totalProblemas.
+      const problemasPlanilla = problemasDePlanilla(estandar);
+
       const totalProblemas = todosLosErrores.length + resumenCSS.totalAnomalias;
       const id = randomUUID();
 
@@ -222,6 +232,8 @@ app.post("/api/planillas", (req, res) => {
         usuarioOrganizacionId: req.sesion!.usuarioOrganizacionId,
         nombreEmpresa: estandar.nombreEmpresa,
         periodo: estandar.periodo,
+        periodoDetectado: estandar.periodoDetectado,
+        problemasPlanilla,
         nombreArchivo: req.file.originalname,
         fechaCarga: new Date().toISOString(),
         estado: totalProblemas === 0 ? "completada" : "pendiente",
@@ -276,7 +288,8 @@ app.post("/api/planillas", (req, res) => {
         res.setHeader("X-Advertencias", String(0));
         res.setHeader("X-Anomalias", String(0));
         res.setHeader("X-Campos-Inferidos", String(estandar.camposInferidos.length));
-        res.setHeader("Access-Control-Expose-Headers", "Content-Disposition, X-Planilla-Id, X-Empleados, X-Advertencias, X-Anomalias, X-Campos-Inferidos");
+        res.setHeader("X-Problemas-Planilla", String(problemasPlanilla.length));
+        res.setHeader("Access-Control-Expose-Headers", "Content-Disposition, X-Planilla-Id, X-Empleados, X-Advertencias, X-Anomalias, X-Campos-Inferidos, X-Problemas-Planilla");
 
         return res.status(200).send(bufferExcel);
       }
@@ -287,7 +300,8 @@ app.post("/api/planillas", (req, res) => {
         totalEmpleados: empleados.length, 
         totalErrores: todosLosErrores.length,
         totalAnomalias: resumenCSS.totalAnomalias,
-        totalCamposInferidos: estandar.camposInferidos.length
+        totalCamposInferidos: estandar.camposInferidos.length,
+        problemasPlanilla
       });
     } catch (error) {
       return responderError(res, error);

@@ -291,10 +291,15 @@ export const CAMPOS_SIPE = [
 /**
  * Deducciones que la empresa YA calculó. No van al Excel SIPE;
  * se usan solo para comprobar que el cálculo sea correcto.
+ *
+ * `cuotaPatronal` no se descuenta al trabajador (la paga el
+ * empleador), pero se declara por trabajador y se verifica
+ * igual (PB-19), así que viaja con las deducciones.
  */
 export const CAMPOS_DEDUCCION = [
   "cuotaSeguroSocial",
-  "seguroEducativo"
+  "seguroEducativo",
+  "cuotaPatronal"
 ] as const;
 
 export const CAMPOS_EXTRAIBLES = [...CAMPOS_SIPE, ...CAMPOS_DEDUCCION] as const;
@@ -317,6 +322,8 @@ export interface ErrorExtraccion {
 
 export interface ResultadoExtraccion {
   esPlanilla: boolean;
+  /** "AAAA-MM" si el documento indica el período; null si no. */
+  periodo: string | null;
   paginasProcesadas: number;
   trabajadores: TrabajadorExtraido[];
   errores: ErrorExtraccion[];
@@ -345,6 +352,7 @@ const ESQUEMA_PDF: ResponseSchema = {
   type: SchemaType.OBJECT,
   properties: {
     esPlanilla: { type: SchemaType.BOOLEAN },
+    periodo: { type: SchemaType.STRING, nullable: true },
     paginasProcesadas: { type: SchemaType.INTEGER },
     trabajadores: {
       type: SchemaType.ARRAY,
@@ -365,7 +373,7 @@ const ESQUEMA_PDF: ResponseSchema = {
       }
     }
   },
-  required: ["esPlanilla", "paginasProcesadas", "trabajadores", "errores"]
+  required: ["esPlanilla", "periodo", "paginasProcesadas", "trabajadores", "errores"]
 };
 
 // ============================================================
@@ -410,6 +418,16 @@ function validarMapeo(crudo: unknown, encabezados: string[]): MapeoSIPE {
   return mapeo;
 }
 
+/**
+ * Acepta el período solo como "AAAA-MM" con un mes válido. Si el
+ * modelo devuelve otra cosa ("Octubre", "2026-13", texto vacío),
+ * se trata como si el documento no lo trajera: no se adivina.
+ */
+export function validarPeriodoExtraido(valor: unknown): string | null {
+  const texto = aTextoONull(valor);
+  return texto !== null && /^\d{4}-(0[1-9]|1[0-2])$/.test(texto) ? texto : null;
+}
+
 function validarResultadoPDF(crudo: unknown): ResultadoExtraccion {
   if (!crudo || typeof crudo !== "object" || Array.isArray(crudo)) {
     throw new ErrorGemini(
@@ -443,6 +461,7 @@ function validarResultadoPDF(crudo: unknown): ResultadoExtraccion {
 
   return {
     esPlanilla: obj.esPlanilla === true,
+    periodo: validarPeriodoExtraido(obj.periodo),
     paginasProcesadas: typeof obj.paginasProcesadas === "number" ? obj.paginasProcesadas : 0,
     trabajadores,
     errores
@@ -460,9 +479,19 @@ const DEFINICION_DEDUCCIONES = `
 - seguroEducativo: cuota OBRERA del Seguro Educativo descontada al
   trabajador (normalmente 1.25 %). Ej.: "SEG. EDUC. OBRERO",
   "SEGURO EDUCATIVO EMPLEADO".
+- cuotaPatronal: cuota PATRONAL del SEGURO SOCIAL que paga el
+  EMPLEADOR por ese trabajador (normalmente entre 13.25 % y 15.25 %).
+  Ej.: "CUOTA PATRONAL CSS", "S.S. PATRONO", "APORTE PATRONAL S.S.".
 
-NO confundas estas cuotas con:
-- la cuota PATRONAL (la paga el empleador, no el trabajador),
+Cada cuota va en SU campo. NO las mezcles entre sí:
+- la cuota PATRONAL nunca va en cuotaSeguroSocial ni en
+  seguroEducativo, y una cuota OBRERA nunca va en cuotaPatronal.
+- cuotaPatronal es SOLO la del Seguro Social. NO es el Seguro
+  Educativo patronal, ni riesgos profesionales, ni la suma de todos
+  los aportes patronales. Si solo existe un total combinado de
+  aportes patronales, usa null en cuotaPatronal.
+
+NO confundas ninguna de estas cuotas con:
 - el total de deducciones,
 - riesgos profesionales,
 - el total a pagar a la CSS.`;
@@ -526,7 +555,8 @@ REGLAS
 7. "SALARIO", "SUELDO", "SALARIO MENSUAL", "SALARIO DEVENGADO" pueden
    representar "sueldo".
 8. No confundas sueldo con total a pagar, salario neto, descuentos ni
-   aportes patronales.
+   aportes patronales. Una columna de cuota patronal del Seguro
+   Social va SOLO en "cuotaPatronal".
 9. No confundas descuentos CSS con impuesto sobre la renta.
 10. Si varias columnas podrían representar el mismo campo, elige la de
     mayor correspondencia semántica.
@@ -586,7 +616,19 @@ subtotales con trabajadores. Indica en "paginasProcesadas" cuántas
 páginas leíste.
 
 ==================================================
-3. CAMPOS POR TRABAJADOR
+3. PERÍODO DE LA PLANILLA
+==================================================
+
+En "periodo" pon el mes y año que CUBRE la planilla, con el formato
+"AAAA-MM" (ej.: "Planilla de octubre 2026" → "2026-10";
+"Período: 03/2027" → "2027-03").
+- Usa el período declarado en el documento (encabezado, título o
+  campo "Período" / "Mes"), no la fecha de impresión ni de pago.
+- Si el documento NO indica el período, usa null. NO uses la fecha
+  de hoy ni lo deduzcas de otras fechas.
+
+==================================================
+3b. CAMPOS POR TRABAJADOR
 ==================================================
 
 ${CAMPOS_SIPE.map((c) => `- ${c}`).join("\n")}
@@ -602,6 +644,9 @@ ${DEFINICION_DEDUCCIONES}
 - Extrae los valores monetarios TAL COMO APARECEN, como texto
   (ej. "1,800.00"). No sumes ni recalcules.
 - Si un valor parece incorrecto, extráelo igual; el validador decide.
+- Las cuotas (obreras y patronal) son las de la FILA de cada
+  trabajador. Un total de la cuota patronal al pie de la página o de
+  la planilla NO es de ningún trabajador: deja cuotaPatronal en null.
 - Respeta los espacios del documento. No cortes ni pegues palabras.
   Si el nombre salió ilegible o mezclado (ej. "RRES EZ TO"), pon
   null en ese campo y el texto original en "nombreCompleto".

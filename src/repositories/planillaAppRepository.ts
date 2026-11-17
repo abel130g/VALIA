@@ -5,10 +5,13 @@ import {
   armarIntegridad,
   verificarIntegridadPlanilla,
 } from "../service/integridadService";
+import { problemasDePlanilla } from "../service/planillaService";
+import { esPeriodoValido } from "../service/calculosCSS";
 
 type MetadataPlanilla = {
   nombreEmpresa?: string;
   periodo?: string;
+  periodoDetectado?: string | null;
   errores?: PlanillaGuardada["errores"];
   declarados?: PlanillaGuardada["declarados"];
   verificacionCSS?: PlanillaGuardada["verificacionCSS"];
@@ -46,10 +49,20 @@ export function periodoDesdeColumnas(mes: unknown, anio: unknown): string {
   return "Sin período";
 }
 
+/**
+ * PB-19: al leer, un período vacío vuelve como el texto "Sin período"
+ * (periodoDesdeColumnas). Ese texto es para mostrar: al guardar se
+ * vuelve a escribir vacío para no convertirlo en dato.
+ */
+function periodoGuardable(periodo: string | undefined): string {
+  return esPeriodoValido(periodo) ? periodo : "";
+}
+
 function metadataDe(planilla: PlanillaGuardada): MetadataPlanilla {
   return {
     nombreEmpresa: planilla.nombreEmpresa,
-    periodo: planilla.periodo,
+    periodo: periodoGuardable(planilla.periodo),
+    periodoDetectado: planilla.periodoDetectado,
     errores: planilla.errores,
     declarados: planilla.declarados,
     verificacionCSS: planilla.verificacionCSS,
@@ -207,14 +220,19 @@ export async function obtenerPlanillaApp(
     console.error("[VALIA] No se pudo verificar la integridad:", e);
   }
 
+  const periodo =
+    meta.periodo || row.periodo_reportado || periodoDesdeColumnas(row.periodo_mes, row.periodo_anio);
+
   return {
     id: row.id,
     organizacionId: row.organizacion_id,
     usuarioOrganizacionId: row.cargada_por_usuario_organizacion_id,
     nombreEmpresa:
       meta.nombreEmpresa || row.razon_social_reportada || row.razon_social || "Organización",
-    periodo:
-      meta.periodo || row.periodo_reportado || periodoDesdeColumnas(row.periodo_mes, row.periodo_anio),
+    periodo,
+    // PB-19: ausente en planillas anteriores (recalcularCSS usa entonces `periodo`).
+    ...("periodoDetectado" in meta ? { periodoDetectado: meta.periodoDetectado ?? null } : {}),
+    problemasPlanilla: problemasDePlanilla({ periodo }),
     nombreArchivo: row.nombre_archivo_original,
     fechaCarga: new Date(row.fecha_carga).toISOString(),
     estado: estadoAplicacion(row.estado_codigo),
@@ -244,7 +262,7 @@ export async function guardarMetadatosPlanillaApp(planilla: PlanillaGuardada): P
     [
       planilla.id,
       planilla.nombreEmpresa || null,
-      planilla.periodo || null,
+      periodoGuardable(planilla.periodo) || null,
       JSON.stringify(metadataDe(planilla)),
     ]
   );

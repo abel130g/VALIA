@@ -473,7 +473,21 @@ const MESES_ES: Record<string, string> = {
   enero: "01", febrero: "02", marzo: "03", abril: "04", mayo: "05", junio: "06", julio: "07", agosto: "08", septiembre: "09", setiembre: "09", octubre: "10", noviembre: "11", diciembre: "12"
 };
 
+/**
+ * Período del archivo si aparece antes del encabezado, o el mes
+ * actual si no. Se conserva así para CSV/Excel (comportamiento
+ * anterior a PB-19); para la tasa patronal se usa
+ * `buscarPeriodo`, que no inventa.
+ */
 export function detectarPeriodo(filas: unknown[][], indiceEncabezado: number): string {
+  const encontrado = buscarPeriodo(filas, indiceEncabezado);
+  if (encontrado) return encontrado;
+  const hoy = new Date();
+  return `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`;
+}
+
+/** Período escrito en el archivo antes del encabezado, o null si no aparece. */
+export function buscarPeriodo(filas: unknown[][], indiceEncabezado: number): string | null {
   const previas = filas.slice(0, indiceEncabezado);
   for (const fila of previas) {
     for (const celda of fila) {
@@ -490,8 +504,7 @@ export function detectarPeriodo(filas: unknown[][], indiceEncabezado: number): s
       }
     }
   }
-  const hoy = new Date();
-  return `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`;
+  return null;
 }
 
 export function validarUnEmpleado(empleado: EmpleadoSIPE, fila: number): ErrorValidacion[] {
