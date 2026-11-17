@@ -2,8 +2,6 @@ import { esUuid } from "./service/huella";
 import express from "express";
 import multer from "multer";
 import { randomUUID } from "crypto";
-import * as fs from "fs";
-import * as path from "path";
 
 import { procesarArchivo } from "./service/planillaService";
 import { ErrorProcesamiento } from "./service/errores";
@@ -46,6 +44,7 @@ import {
 import { bloquearSiAlterada } from "./service/integridadService";
 import {
   listarPlanillasApp,
+  buscarPlanillaReemplazable,
   obtenerPlanillaApp,
   guardarMetadatosPlanillaApp,
   actualizarRegistrosValidadosApp,
@@ -196,25 +195,14 @@ app.post("/api/planillas", (req, res) => {
       const totalProblemas = todosLosErrores.length + resumenCSS.totalAnomalias;
       const id = randomUUID();
 
-      // Lógica de reemplazo de planilla
-      const planillasExistentes = await listarPlanillasApp(req.sesion!.organizacionId);
-      const duplicada = planillasExistentes.find(
-        (p) => p.nombreArchivo.toLowerCase() === req.file!.originalname.toLowerCase() && 
-              (p.estado === "pendiente" || p.estado === "corregida")
+      // Reemplazo: mismo archivo, misma organización y aún no completada.
+      // El borrado de la anterior va dentro de la transacción del guardado
+      // (guardarPlanillaProcesada); si la anterior no se puede borrar
+      // (p. ej. integridad ALTERADA), se conserva y la nueva entra como carga normal.
+      const duplicadaId = await buscarPlanillaReemplazable(
+        req.sesion!.organizacionId,
+        req.file.originalname
       );
-
-      // Si la anterior no se puede borrar (p. ej. integridad ALTERADA), se conserva
-      // como evidencia y la nueva entra como carga normal, no como reemplazo.
-      let reemplazada = false;
-      if (duplicada) {
-        const rutaVieja = path.join(process.cwd(), "storage", "originales", `${duplicada.id}.bin`);
-        if (fs.existsSync(rutaVieja)) fs.unlinkSync(rutaVieja);
-        const borrado = await eliminarPlanillaPersistida(duplicada.id, req.sesion!.organizacionId, {
-          ...datosDeBorrado(req),
-          motivo: "reemplazo",
-        });
-        reemplazada = borrado.eliminada;
-      }
 
       const planilla: PlanillaGuardada = {
         id,
@@ -235,7 +223,7 @@ app.post("/api/planillas", (req, res) => {
         camposInferidos: estandar.camposInferidos
       };
 
-      await guardarPlanillaProcesada({
+      const { reemplazada } = await guardarPlanillaProcesada({
         idAlmacen: id,
         organizacionId: req.sesion!.organizacionId,
         usuarioOrganizacionId: req.sesion!.usuarioOrganizacionId,
@@ -244,16 +232,23 @@ app.post("/api/planillas", (req, res) => {
         buffer: req.file.buffer,
         periodo: estandar.periodo,
         snapshot: planilla,
+        reemplaza: duplicadaId
+          ? { planillaId: duplicadaId, datos: datosDeBorrado(req) }
+          : undefined,
       });
 
-      await guardarEvento({
-        planillaId: id,
-        usuarioOrganizacionId: req.sesion!.usuarioOrganizacionId,
-        organizacionId: req.sesion!.organizacionId,
-        tipoEvento: reemplazada ? "PLANILLA_REEMPLAZADA" : "PLANILLA_CARGADA",
-        descripcion: reemplazada ? "Se subió una nueva versión que reemplazó a la anterior." : "Carga inicial de la planilla.",
-        metadata: { nombreArchivo: req.file.originalname }
-      });
+      // PLANILLA_REEMPLAZADA ya se escribió dentro de la transacción del guardado.
+      // El PLANILLA_CARGADA de aquí repite el de guardarPlanillaCompleta: se unifica en la fase 3.
+      if (!reemplazada) {
+        await guardarEvento({
+          planillaId: id,
+          usuarioOrganizacionId: req.sesion!.usuarioOrganizacionId,
+          organizacionId: req.sesion!.organizacionId,
+          tipoEvento: "PLANILLA_CARGADA",
+          descripcion: "Carga inicial de la planilla.",
+          metadata: { nombreArchivo: req.file.originalname }
+        });
+      }
 
       if (totalProblemas === 0) {
         const bufferExcel = generarExcelSIPE(empleados, resumenCSS.verificaciones);

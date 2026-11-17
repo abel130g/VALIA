@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { pool } from "../db/pool";
 import { guardarEvento } from "./eventoRepository";
 
@@ -190,16 +191,44 @@ export async function actualizarRegistro(
     ]
   );
 }
+/** Planilla anterior que la nueva sustituye (mismo archivo, aún no completada). */
+export interface ReemplazoPlanilla {
+  planillaId: string;
+  /** Quién reemplaza; `reemplazadaPor` lo rellena esta función con el id nuevo. */
+  datos: Omit<DatosBorrado, "motivo" | "reemplazadaPor">;
+}
+
+export interface ResultadoGuardado {
+  id: string;
+  /** Solo si se pidió reemplazo: si la anterior se borró o por qué se conservó. */
+  anterior?: ResultadoEliminacion;
+}
+
+/**
+ * Guarda la planilla con sus registros, datos patronales, resultado y eventos
+ * en una sola transacción. Con `reemplazo`, en esa misma transacción borra la
+ * planilla anterior y registra PLANILLA_REEMPLAZADA (nueva) y PLANILLA_ELIMINADA
+ * (anterior): si algo falla, el ROLLBACK deja la anterior intacta.
+ * Si la anterior no se puede borrar (COMPLETADA, ALTERADA o ya no existe), se
+ * conserva y la nueva queda como carga normal.
+ */
 export async function guardarPlanillaCompleta(
   p: NuevaPlanilla,
   registros: NuevoRegistro[],
   codigoEstadoFinal: string,
   datosPatronales?: DatosPatronalesIniciales,
-  resultado?: ResultadoInicial
-): Promise<string> {
+  resultado?: ResultadoInicial,
+  reemplazo?: ReemplazoPlanilla
+): Promise<ResultadoGuardado> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+
+    // La anterior se bloquea antes de insertar la nueva: si otra petición la
+    // está reemplazando a la vez, esta espera a que termine y luego ya no la encuentra.
+    const anterior = reemplazo
+      ? await bloquearParaEliminar(client, reemplazo.planillaId, p.organizacionId)
+      : undefined;
 
     const ins = await client.query(
       `INSERT INTO valia.planillas
@@ -304,8 +333,38 @@ export async function guardarPlanillaCompleta(
       );
     }
 
+    // Reemplazo: la nueva ya está insertada; ahora se borra la anterior.
+    // Todo sigue dentro de la misma transacción.
+    let resultadoAnterior: ResultadoEliminacion | undefined;
+    if (reemplazo && anterior) {
+      if ("motivo" in anterior) {
+        resultadoAnterior = { eliminada: false, motivo: anterior.motivo };
+      } else {
+        await guardarEvento(
+          {
+            planillaId: id,
+            usuarioOrganizacionId: reemplazo.datos.usuarioOrganizacionId,
+            organizacionId: p.organizacionId,
+            tipoEvento: "PLANILLA_REEMPLAZADA",
+            descripcion: "Se subió una nueva versión que reemplazó a la anterior.",
+            ip: reemplazo.datos.ip,
+            userAgent: reemplazo.datos.userAgent,
+            rolSnapshot: reemplazo.datos.rolSnapshot,
+            metadata: { reemplazaA: reemplazo.planillaId, nombreArchivo: p.nombreArchivo },
+          },
+          client
+        );
+        await eliminarBloqueada(client, reemplazo.planillaId, p.organizacionId, anterior.fila, {
+          ...reemplazo.datos,
+          motivo: "reemplazo",
+          reemplazadaPor: id,
+        });
+        resultadoAnterior = { eliminada: true, rutaArchivo: anterior.fila.ruta_archivo ?? null };
+      }
+    }
+
     await client.query("COMMIT");
-    return id;
+    return { id, anterior: resultadoAnterior };
   } catch (e) {
     await client.query("ROLLBACK");
     throw e;
@@ -322,16 +381,101 @@ export interface DatosBorrado {
   rolSnapshot?: string;
   /** "eliminacion" (DELETE del usuario) o "reemplazo" (nueva versión del archivo). */
   motivo: "eliminacion" | "reemplazo";
+  /** Solo en un reemplazo: id de la planilla nueva. */
+  reemplazadaPor?: string;
 }
+
+export type MotivoNoEliminada = "NO_ENCONTRADA" | "COMPLETADA" | "ALTERADA";
 
 export type ResultadoEliminacion =
   | { eliminada: true; rutaArchivo: string | null }
-  | { eliminada: false; motivo: "NO_ENCONTRADA" | "COMPLETADA" | "ALTERADA" };
+  | { eliminada: false; motivo: MotivoNoEliminada };
+
+/** Columnas de la planilla bloqueada que se copian al evento de borrado. */
+interface FilaBloqueada {
+  nombre_archivo_original: string;
+  periodo_mes: number | null;
+  periodo_anio: number | null;
+  hash_original: string | null;
+  ruta_archivo: string | null;
+  estado_integridad: string | null;
+  estado: string;
+}
+
+/**
+ * Bloquea la planilla (SELECT … FOR UPDATE) dentro de la transacción de `client`
+ * y dice si se puede borrar. No hace BEGIN, COMMIT ni ROLLBACK: eso es de quien llama.
+ * Nunca deja borrar una planilla COMPLETADA ni una con integridad ALTERADA.
+ */
+async function bloquearParaEliminar(
+  client: PoolClient,
+  id: string,
+  organizacionId: string
+): Promise<{ fila: FilaBloqueada } | { motivo: MotivoNoEliminada }> {
+  // FOR UPDATE bloquea la fila hasta el COMMIT: nadie puede cambiar su
+  // estado entre la comprobación y el DELETE.
+  const r = await client.query(
+    `SELECT p.nombre_archivo_original, p.periodo_mes, p.periodo_anio,
+            p.hash_original, p.ruta_archivo, p.estado_integridad,
+            e.codigo AS estado
+       FROM valia.planillas p
+       JOIN valia.estados_planilla e ON e.id = p.estado_id
+      WHERE p.id = $1 AND p.organizacion_id = $2
+      FOR UPDATE OF p`,
+    [id, organizacionId]
+  );
+  const fila: FilaBloqueada | undefined = r.rows[0];
+  if (!fila) return { motivo: "NO_ENCONTRADA" };
+  if (fila.estado === "COMPLETADA") return { motivo: "COMPLETADA" };
+  if (fila.estado_integridad === "ALTERADA") return { motivo: "ALTERADA" };
+  return { fila };
+}
+
+/**
+ * Borra una planilla ya bloqueada por `bloquearParaEliminar` y registra
+ * PLANILLA_ELIMINADA, dentro de la transacción de `client`. Los eventos
+ * anteriores se conservan (la 009 quitó la clave foránea con ON DELETE CASCADE).
+ */
+async function eliminarBloqueada(
+  client: PoolClient,
+  id: string,
+  organizacionId: string,
+  fila: FilaBloqueada,
+  datos: DatosBorrado
+): Promise<void> {
+  await client.query("DELETE FROM valia.planillas WHERE id = $1", [id]);
+
+  const periodo = fila.periodo_anio && fila.periodo_mes
+    ? `${fila.periodo_anio}-${String(fila.periodo_mes).padStart(2, "0")}`
+    : null;
+  await guardarEvento(
+    {
+      planillaId: id,
+      usuarioOrganizacionId: datos.usuarioOrganizacionId,
+      organizacionId,
+      tipoEvento: "PLANILLA_ELIMINADA",
+      descripcion: datos.motivo === "reemplazo"
+        ? "La planilla se eliminó al cargar una nueva versión del archivo."
+        : "La planilla fue eliminada por el usuario.",
+      ip: datos.ip,
+      userAgent: datos.userAgent,
+      rolSnapshot: datos.rolSnapshot,
+      metadata: {
+        motivo: datos.motivo,
+        ...(datos.reemplazadaPor ? { reemplazadaPor: datos.reemplazadaPor } : {}),
+        nombreArchivo: fila.nombre_archivo_original,
+        periodo,
+        estado: fila.estado,
+        huella: fila.hash_original ? String(fila.hash_original).slice(0, 8) : null,
+      },
+    },
+    client
+  );
+}
 
 /**
  * Borra la planilla y registra PLANILLA_ELIMINADA en una sola transacción:
- * o quedan las dos cosas, o ninguna. Los eventos anteriores se conservan
- * (la 009 quitó la clave foránea con ON DELETE CASCADE).
+ * o quedan las dos cosas, o ninguna.
  * Nunca borra una planilla COMPLETADA ni una con integridad ALTERADA.
  */
 export async function eliminarPlanillaBd(
@@ -343,61 +487,16 @@ export async function eliminarPlanillaBd(
   try {
     await client.query("BEGIN");
 
-    // FOR UPDATE bloquea la fila hasta el COMMIT: nadie puede cambiar su
-    // estado entre la comprobación y el DELETE.
-    const r = await client.query(
-      `SELECT p.nombre_archivo_original, p.periodo_mes, p.periodo_anio,
-              p.hash_original, p.ruta_archivo, p.estado_integridad,
-              e.codigo AS estado
-         FROM valia.planillas p
-         JOIN valia.estados_planilla e ON e.id = p.estado_id
-        WHERE p.id = $1 AND p.organizacion_id = $2
-        FOR UPDATE OF p`,
-      [id, organizacionId]
-    );
-    const fila = r.rows[0];
-    const bloqueo = !fila
-      ? "NO_ENCONTRADA"
-      : fila.estado === "COMPLETADA"
-        ? "COMPLETADA"
-        : fila.estado_integridad === "ALTERADA"
-          ? "ALTERADA"
-          : null;
-    if (bloqueo) {
+    const b = await bloquearParaEliminar(client, id, organizacionId);
+    if ("motivo" in b) {
       await client.query("ROLLBACK");
-      return { eliminada: false, motivo: bloqueo };
+      return { eliminada: false, motivo: b.motivo };
     }
 
-    await client.query("DELETE FROM valia.planillas WHERE id = $1", [id]);
-
-    const periodo = fila.periodo_anio && fila.periodo_mes
-      ? `${fila.periodo_anio}-${String(fila.periodo_mes).padStart(2, "0")}`
-      : null;
-    await guardarEvento(
-      {
-        planillaId: id,
-        usuarioOrganizacionId: datos.usuarioOrganizacionId,
-        organizacionId,
-        tipoEvento: "PLANILLA_ELIMINADA",
-        descripcion: datos.motivo === "reemplazo"
-          ? "La planilla se eliminó al cargar una nueva versión del archivo."
-          : "La planilla fue eliminada por el usuario.",
-        ip: datos.ip,
-        userAgent: datos.userAgent,
-        rolSnapshot: datos.rolSnapshot,
-        metadata: {
-          motivo: datos.motivo,
-          nombreArchivo: fila.nombre_archivo_original,
-          periodo,
-          estado: fila.estado,
-          huella: fila.hash_original ? String(fila.hash_original).slice(0, 8) : null,
-        },
-      },
-      client
-    );
+    await eliminarBloqueada(client, id, organizacionId, b.fila, datos);
 
     await client.query("COMMIT");
-    return { eliminada: true, rutaArchivo: fila.ruta_archivo ?? null };
+    return { eliminada: true, rutaArchivo: b.fila.ruta_archivo ?? null };
   } catch (e) {
     await client.query("ROLLBACK");
     throw e;
