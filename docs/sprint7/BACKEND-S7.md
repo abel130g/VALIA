@@ -49,6 +49,14 @@ La `009` se ejecuta con el **usuario administrador** de PostgreSQL (el mismo con
 psql -X -v ON_ERROR_STOP=1 -h localhost -U <usuario_administrador> -d valia_db -f database/009_bitacora_integra.sql
 ```
 
+Con PostgreSQL en Docker (README, «PostgreSQL con Docker»), sin `psql` instalado:
+
+```bash
+docker exec valia-pg rm -rf tmp/valia
+docker cp database valia-pg:tmp/valia
+docker exec valia-pg psql -X -v ON_ERROR_STOP=1 -U postgres -d valia_db -f tmp/valia/009_bitacora_integra.sql
+```
+
 - Orden de ejecución (el mismo del CI, `.gitlab-ci.yml`, bucle de migraciones): `001`, `002`, `003` (solo desarrollo), `006`, `007`, `008`, `009`.
 - No vuelvas a ejecutar la `007` después de la `009`: restauraría el borrado en cascada de los eventos.
 - Las migraciones `001`–`009` no se modifican; un cambio de esquema va en una `010` nueva y se añade al orden del CI. Detalle en `database/README.md`.
