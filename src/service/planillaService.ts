@@ -25,6 +25,7 @@ import {
   mapearColumnasConGemini
 } from "./geminiMapper";
 import {
+  buscarPeriodo,
   detectarFilaEncabezado,
   detectarNombreEmpresa,
   detectarPeriodo,
@@ -32,7 +33,7 @@ import {
   normalizarFilas,
   normalizarObjetosPDF
 } from "./normalizador";
-import { MontosDeclarados, parsearMonto } from "./calculosCSS";
+import { esPeriodoValido, MontosDeclarados, parsearMonto } from "./calculosCSS";
 
 // ============================================================
 // LÍMITES
@@ -52,7 +53,18 @@ export const MAX_FILAS_DATOS = 20_000;
 export interface PlanillaEstandarizada {
   formato: FormatoPlanilla;
   nombreEmpresa: string;
-  periodo: string;             // "2026-09"
+  /**
+   * "2026-09". En PDF es "" si el documento no lo trae (no se
+   * inventa: se reporta con `problemasDePlanilla`). En CSV/Excel
+   * conserva el comportamiento anterior (mes actual si falta).
+   */
+  periodo: string;
+  /**
+   * Período tal como lo trae el DOCUMENTO, o null si no aparece.
+   * Es el que decide la tasa patronal (PB-19): un período que
+   * completó el sistema nunca se usa para verificar.
+   */
+  periodoDetectado: string | null;
   empleados: EmpleadoNormalizado[];
   /** Paralelo a `empleados`: deducciones que la empresa declaró. */
   declarados: MontosDeclarados[];
@@ -127,9 +139,33 @@ type ProcesadorFormato = (
   nombreArchivo: string
 ) => Promise<PlanillaEstandarizada>;
 
-function periodoActual(): string {
-  const hoy = new Date();
-  return `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`;
+// ============================================================
+// PROBLEMAS DE LA PLANILLA (no de un trabajador)
+// ============================================================
+//
+// HU-02: el sistema no completa valores faltantes, los reporta.
+// Estos problemas son de la planilla entera, así que no van en
+// `errores` (que son por fila y se recalculan con cada edición):
+// se derivan siempre de los datos guardados.
+
+export interface ProblemaPlanilla {
+  campo: string;
+  mensaje: string;
+}
+
+export const MENSAJE_PERIODO_FALTANTE =
+  "El documento no indica el período de la planilla (mes y año). " +
+  "Sin período no se puede verificar la cuota patronal.";
+
+export function problemasDePlanilla(planilla: { periodo?: string | null }): ProblemaPlanilla[] {
+  const problemas: ProblemaPlanilla[] = [];
+
+  // Al leer de la base, un período vacío vuelve como "Sin período".
+  if (!esPeriodoValido(planilla.periodo)) {
+    problemas.push({ campo: "periodo", mensaje: MENSAJE_PERIODO_FALTANTE });
+  }
+
+  return problemas;
 }
 
 // ============================================================
@@ -155,14 +191,17 @@ const procesarPDF: ProcesadorFormato = async (buffer) => {
     const origen = resultado.trabajadores[e.fila - 1];
     return {
       seguroSocial: parsearMonto(origen?.cuotaSeguroSocial),
-      seguroEducativo: parsearMonto(origen?.seguroEducativo)
+      seguroEducativo: parsearMonto(origen?.seguroEducativo),
+      cuotaPatronal: parsearMonto(origen?.cuotaPatronal)
     };
   });
 
   return {
     formato: "pdf",
     nombreEmpresa: "SIN_EMPRESA",
-    periodo: periodoActual(),
+    // Si el PDF no trae el período, queda vacío (antes: mes actual).
+    periodo: resultado.periodo ?? "",
+    periodoDetectado: resultado.periodo,
     empleados,
     declarados,
     erroresExtraccion: resultado.errores,
@@ -290,12 +329,14 @@ function crearProcesadorTabular(formato: FormatoPlanilla): ProcesadorFormato {
     );
     const colSS = indiceColumna(encabezados, mapeo.cuotaSeguroSocial);
     const colSE = indiceColumna(encabezados, mapeo.seguroEducativo);
+    const colCP = indiceColumna(encabezados, mapeo.cuotaPatronal);
 
     const declarados = empleados.map((e): MontosDeclarados => {
       const fila = filaDeTabla(e.fila);
       return {
         seguroSocial: colSS === -1 ? null : parsearMonto(fila[colSS]),
-        seguroEducativo: colSE === -1 ? null : parsearMonto(fila[colSE])
+        seguroEducativo: colSE === -1 ? null : parsearMonto(fila[colSE]),
+        cuotaPatronal: colCP === -1 ? null : parsearMonto(fila[colCP])
       };
     });
 
@@ -303,6 +344,7 @@ function crearProcesadorTabular(formato: FormatoPlanilla): ProcesadorFormato {
       formato,
       nombreEmpresa: detectarNombreEmpresa(filasHoja, indiceEncabezado),
       periodo: detectarPeriodo(filasHoja, indiceEncabezado),
+      periodoDetectado: buscarPeriodo(filasHoja, indiceEncabezado),
       empleados,
       declarados,
       erroresExtraccion: [],

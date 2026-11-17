@@ -2,10 +2,11 @@
 // calculosCSS.ts
 // ============================================================
 //
-// Reglas de negocio de VALIA para las cuotas obreras.
+// Reglas de negocio de VALIA para las cuotas de la CSS.
 //
 // Este módulo es la ÚNICA fuente de verdad para recalcular
-// Seguro Social y Seguro Educativo. No sabe de dónde vienen
+// Seguro Social y Seguro Educativo (cuotas obreras) y la
+// cuota patronal del Seguro Social (PB-19). No sabe de dónde vienen
 // los datos (PDF, XLSX o CSV): recibe el empleado ya
 // estandarizado y los montos que la empresa declaró.
 //
@@ -30,6 +31,31 @@ export const TASAS_OBRERAS = {
   seguroSocial: 975,
   seguroEducativo: 125
 } as const;
+
+/**
+ * Cuota PATRONAL del Seguro Social, en puntos básicos, con su
+ * vigencia (Ley 462 de 2025). Sube por tramos, así que la tasa
+ * depende del PERÍODO de la planilla, no de la fecha de carga.
+ *
+ * - hasta 2027-02:       13.25 %
+ * - 2027-03 a 2029-02:   14.25 %
+ * - desde 2029-03:       15.25 %
+ *
+ * `desde` y `hasta` son "AAAA-MM" inclusivos; null = sin límite.
+ * Es una constante en código a propósito (propuesta de Backend,
+ * la revisa el equipo en la MR): cambia por ley, no por
+ * configuración, y así no hace falta tabla ni migración.
+ * El décimo tercer mes queda fuera (tiene tasa propia).
+ */
+export const TASAS_PATRONALES: readonly {
+  desde: string | null;
+  hasta: string | null;
+  tasaPb: number;
+}[] = [
+  { desde: null, hasta: "2027-02", tasaPb: 1325 },
+  { desde: "2027-03", hasta: "2029-02", tasaPb: 1425 },
+  { desde: "2029-03", hasta: null, tasaPb: 1525 }
+];
 
 /**
  * Conceptos que forman la base cotizable.
@@ -65,7 +91,9 @@ export const TOLERANCIA_CENTAVOS = 1;
 
 export type EstadoCalculo = "OK" | "Anomalía" | "No verificable";
 
-export type Concepto = keyof typeof TASAS_OBRERAS;
+export type ConceptoObrero = keyof typeof TASAS_OBRERAS;
+
+export type Concepto = ConceptoObrero | "cuotaPatronal";
 
 /**
  * Montos que la empresa declaró en su planilla.
@@ -74,11 +102,17 @@ export type Concepto = keyof typeof TASAS_OBRERAS;
 export interface MontosDeclarados {
   seguroSocial: number | null;
   seguroEducativo: number | null;
+  /**
+   * Cuota patronal declarada para ESE trabajador. Opcional
+   * porque las planillas guardadas antes de PB-19 no la tienen.
+   */
+  cuotaPatronal?: number | null;
 }
 
 export interface VerificacionConcepto {
   concepto: Concepto;
-  tasaPorcentaje: number;
+  /** null = no se conoce la tasa (cuota patronal sin período). */
+  tasaPorcentaje: number | null;
   declarado: number | null;
   calculado: number | null;
   diferencia: number | null;
@@ -102,8 +136,40 @@ export interface ResumenVerificacion {
 
 export const DECLARADOS_VACIOS: MontosDeclarados = {
   seguroSocial: null,
-  seguroEducativo: null
+  seguroEducativo: null,
+  cuotaPatronal: null
 };
+
+// ============================================================
+// PERÍODO Y TASA PATRONAL
+// ============================================================
+
+const PATRON_PERIODO = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** true si el período tiene la forma "AAAA-MM" con un mes válido. */
+export function esPeriodoValido(periodo: unknown): periodo is string {
+  return typeof periodo === "string" && PATRON_PERIODO.test(periodo);
+}
+
+/**
+ * Tasa patronal (en puntos básicos) vigente en el período.
+ * Devuelve null si el período está vacío o mal formado: sin
+ * período no se sabe qué tasa aplica y NO se supone una.
+ *
+ * Con el formato "AAAA-MM" validado, comparar cadenas equivale
+ * a comparar fechas ("2027-02" < "2027-03").
+ */
+export function tasaPatronal(periodo: string | null | undefined): number | null {
+  if (!esPeriodoValido(periodo)) return null;
+
+  const tramo = TASAS_PATRONALES.find(
+    (t) =>
+      (t.desde === null || periodo >= t.desde) &&
+      (t.hasta === null || periodo <= t.hasta)
+  );
+
+  return tramo?.tasaPb ?? null;
+}
 
 // ============================================================
 // UTILIDADES NUMÉRICAS
@@ -176,19 +242,18 @@ export function calcularBaseCotizable(
 
 function verificarConcepto(
   concepto: Concepto,
+  tasaPb: number | null,
   baseCotizable: number | null,
   declarado: number | null
 ): VerificacionConcepto {
-  const tasaPb = TASAS_OBRERAS[concepto];
-
   const calculado =
-    baseCotizable === null
+    baseCotizable === null || tasaPb === null
       ? null
       : aMonto(aplicarTasa(aCentavos(baseCotizable), tasaPb));
 
   const resultado: VerificacionConcepto = {
     concepto,
-    tasaPorcentaje: tasaPb / 100,
+    tasaPorcentaje: tasaPb === null ? null : tasaPb / 100,
     declarado,
     calculado,
     diferencia: null,
@@ -213,20 +278,47 @@ function verificarConcepto(
 
 const NOMBRES_CONCEPTO: Record<Concepto, string> = {
   seguroSocial: "Seguro Social",
-  seguroEducativo: "Seguro Educativo"
+  seguroEducativo: "Seguro Educativo",
+  cuotaPatronal: "Cuota patronal"
 };
 
+/**
+ * Verifica las cuotas de un trabajador.
+ *
+ * `periodo` ("AAAA-MM") decide la tasa patronal. Debe ser el
+ * período que trae el DOCUMENTO: si no lo trae, se pasa null y
+ * la cuota patronal queda "No verificable" (nunca "Anomalía").
+ * Las cuotas obreras no dependen del período.
+ */
 export function verificarCalculos(
   empleado: EmpleadoSIPE,
   declarados: MontosDeclarados,
-  fila: number
+  fila: number,
+  periodo: string | null = null
 ): VerificacionCalculo {
   const baseCotizable = calcularBaseCotizable(empleado);
 
-  const conceptos = (Object.keys(TASAS_OBRERAS) as Concepto[]).map(
+  const obreras = (Object.keys(TASAS_OBRERAS) as ConceptoObrero[]).map(
     (concepto) =>
-      verificarConcepto(concepto, baseCotizable, declarados[concepto])
+      verificarConcepto(
+        concepto,
+        TASAS_OBRERAS[concepto],
+        baseCotizable,
+        declarados[concepto] ?? null
+      )
   );
+
+  // Misma base cotizable que el Seguro Social y misma tolerancia.
+  // `?? null`: las planillas guardadas antes de PB-19 no traen la
+  // clave, y undefined no debe colarse en la comparación.
+  const patronal = verificarConcepto(
+    "cuotaPatronal",
+    tasaPatronal(periodo),
+    baseCotizable,
+    declarados.cuotaPatronal ?? null
+  );
+
+  const conceptos = [...obreras, patronal];
 
   const mensajes: string[] = [];
 
@@ -235,7 +327,8 @@ export function verificarCalculos(
 
     mensajes.push(
       `${NOMBRES_CONCEPTO[c.concepto]}: declarado ${c.declarado?.toFixed(2)}, ` +
-      `esperado ${c.calculado?.toFixed(2)} (${c.tasaPorcentaje}% de ${baseCotizable?.toFixed(2)}).`
+      `esperado ${c.calculado?.toFixed(2)} (${c.tasaPorcentaje}% de ${baseCotizable?.toFixed(2)}` +
+      (c.concepto === "cuotaPatronal" ? `, tasa vigente en ${periodo}).` : `).`)
     );
   }
 
@@ -253,17 +346,20 @@ export function verificarCalculos(
 /**
  * Verifica toda la planilla. `declarados` y `filas` son
  * paralelos a `empleados` (misma posición = mismo trabajador).
+ * `periodo`: el del documento, o null si no lo trae.
  */
 export function verificarPlanilla(
   empleados: EmpleadoSIPE[],
   declarados: MontosDeclarados[],
-  filas: number[]
+  filas: number[],
+  periodo: string | null = null
 ): ResumenVerificacion {
   const verificaciones = empleados.map((empleado, i) =>
     verificarCalculos(
       empleado,
       declarados[i] ?? DECLARADOS_VACIOS,
-      filas[i] ?? i + 1
+      filas[i] ?? i + 1,
+      periodo
     )
   );
 

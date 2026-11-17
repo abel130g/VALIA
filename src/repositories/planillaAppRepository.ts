@@ -5,10 +5,13 @@ import {
   armarIntegridad,
   verificarIntegridadPlanilla,
 } from "../service/integridadService";
+import { problemasDePlanilla } from "../service/planillaService";
+import { esPeriodoValido } from "../service/calculosCSS";
 
 type MetadataPlanilla = {
   nombreEmpresa?: string;
   periodo?: string;
+  periodoDetectado?: string | null;
   errores?: PlanillaGuardada["errores"];
   declarados?: PlanillaGuardada["declarados"];
   verificacionCSS?: PlanillaGuardada["verificacionCSS"];
@@ -22,7 +25,7 @@ function objeto(value: unknown): Record<string, any> {
     : {};
 }
 
-function estadoAplicacion(codigo: string): EstadoPlanilla {
+export function estadoAplicacion(codigo: string): EstadoPlanilla {
   switch (String(codigo || "").toUpperCase()) {
     case "COMPLETADA":
       return "completada";
@@ -37,7 +40,7 @@ function estadoAplicacion(codigo: string): EstadoPlanilla {
   }
 }
 
-function periodoDesdeColumnas(mes: unknown, anio: unknown): string {
+export function periodoDesdeColumnas(mes: unknown, anio: unknown): string {
   const m = Number(mes);
   const a = Number(anio);
   if (Number.isInteger(a) && Number.isInteger(m) && m >= 1 && m <= 12) {
@@ -46,10 +49,20 @@ function periodoDesdeColumnas(mes: unknown, anio: unknown): string {
   return "Sin período";
 }
 
+/**
+ * PB-19: al leer, un período vacío vuelve como el texto "Sin período"
+ * (periodoDesdeColumnas). Ese texto es para mostrar: al guardar se
+ * vuelve a escribir vacío para no convertirlo en dato.
+ */
+function periodoGuardable(periodo: string | undefined): string {
+  return esPeriodoValido(periodo) ? periodo : "";
+}
+
 function metadataDe(planilla: PlanillaGuardada): MetadataPlanilla {
   return {
     nombreEmpresa: planilla.nombreEmpresa,
-    periodo: planilla.periodo,
+    periodo: periodoGuardable(planilla.periodo),
+    periodoDetectado: planilla.periodoDetectado,
     errores: planilla.errores,
     declarados: planilla.declarados,
     verificacionCSS: planilla.verificacionCSS,
@@ -109,6 +122,31 @@ export async function listarPlanillasApp(organizacionId: string) {
       };
     })
   );
+}
+
+/**
+ * Planilla que una carga nueva reemplaza: mismo nombre de archivo (sin
+ * distinguir mayúsculas), misma organización y aún no completada.
+ * Los códigos son los que la app muestra como "pendiente" (RECIBIDA, PENDIENTE)
+ * o "corregida" (CORREGIDA); ver estadoAplicacion. Si hay varias, la más reciente.
+ * Consulta propia: listarPlanillasApp reverificaba la huella de todas las planillas.
+ */
+export async function buscarPlanillaReemplazable(
+  organizacionId: string,
+  nombreArchivo: string
+): Promise<string | null> {
+  const r = await pool.query(
+    `SELECT p.id
+       FROM valia.planillas p
+       JOIN valia.estados_planilla e ON e.id = p.estado_id
+      WHERE p.organizacion_id = $1
+        AND LOWER(p.nombre_archivo_original) = LOWER($2)
+        AND e.codigo IN ('RECIBIDA', 'PENDIENTE', 'CORREGIDA')
+      ORDER BY p.fecha_carga DESC
+      LIMIT 1`,
+    [organizacionId, nombreArchivo]
+  );
+  return r.rows[0]?.id ?? null;
 }
 
 export async function obtenerPlanillaApp(
@@ -182,14 +220,19 @@ export async function obtenerPlanillaApp(
     console.error("[VALIA] No se pudo verificar la integridad:", e);
   }
 
+  const periodo =
+    meta.periodo || row.periodo_reportado || periodoDesdeColumnas(row.periodo_mes, row.periodo_anio);
+
   return {
     id: row.id,
     organizacionId: row.organizacion_id,
     usuarioOrganizacionId: row.cargada_por_usuario_organizacion_id,
     nombreEmpresa:
       meta.nombreEmpresa || row.razon_social_reportada || row.razon_social || "Organización",
-    periodo:
-      meta.periodo || row.periodo_reportado || periodoDesdeColumnas(row.periodo_mes, row.periodo_anio),
+    periodo,
+    // PB-19: ausente en planillas anteriores (recalcularCSS usa entonces `periodo`).
+    ...("periodoDetectado" in meta ? { periodoDetectado: meta.periodoDetectado ?? null } : {}),
+    problemasPlanilla: problemasDePlanilla({ periodo }),
     nombreArchivo: row.nombre_archivo_original,
     fechaCarga: new Date(row.fecha_carga).toISOString(),
     estado: estadoAplicacion(row.estado_codigo),
@@ -219,7 +262,7 @@ export async function guardarMetadatosPlanillaApp(planilla: PlanillaGuardada): P
     [
       planilla.id,
       planilla.nombreEmpresa || null,
-      planilla.periodo || null,
+      periodoGuardable(planilla.periodo) || null,
       JSON.stringify(metadataDe(planilla)),
     ]
   );
@@ -297,29 +340,4 @@ export async function actualizarResultadoPlanillaApp(planilla: PlanillaGuardada)
       ]
     );
   }
-}
-
-export async function registrarEventoPlanillaApp(params: {
-  planillaId: string;
-  usuarioOrganizacionId?: string;
-  organizacionId?: string;
-  tipoEvento: string;
-  descripcion?: string;
-  metadata?: unknown;
-}): Promise<void> {
-  await pool.query(
-    `INSERT INTO valia.eventos_planilla
-       (planilla_id, usuario_organizacion_id, organizacion_id, tipo_actor,
-        tipo_evento, descripcion, metadata)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-    [
-      params.planillaId,
-      params.usuarioOrganizacionId ?? null,
-      params.organizacionId ?? null,
-      params.usuarioOrganizacionId ? "USUARIO" : "SISTEMA",
-      params.tipoEvento,
-      params.descripcion ?? null,
-      params.metadata === undefined ? null : JSON.stringify(params.metadata),
-    ]
-  );
 }
