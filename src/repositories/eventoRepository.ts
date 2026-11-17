@@ -1,6 +1,13 @@
 import type { PoolClient } from "pg";
 import { pool } from "../db/pool";
 
+/** Quién hace la acción y desde dónde: se copia a cada evento de usuario. */
+export interface DatosActor {
+  ip?: string;
+  userAgent?: string;
+  rolSnapshot?: string;
+}
+
 /**
  * Inserta un evento en la bitácora (solo inserción: la base rechaza UPDATE y DELETE).
  * Si se pasa `cliente`, el INSERT va dentro de la transacción de quien llama:

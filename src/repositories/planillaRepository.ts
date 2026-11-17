@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import { pool } from "../db/pool";
-import { guardarEvento } from "./eventoRepository";
+import { guardarEvento, type DatosActor } from "./eventoRepository";
 
 export interface NuevaPlanilla {
   id?: string;
@@ -13,6 +13,8 @@ export interface NuevaPlanilla {
   rutaArchivo?: string;
   periodoMes?: number;
   periodoAnio?: number;
+  /** Datos de quien carga: van en los eventos de la carga. */
+  actor?: DatosActor;
 }
 
 export interface DatosPatronalesIniciales {
@@ -97,7 +99,8 @@ export async function guardarRegistros(
 export async function cambiarEstado(
   planillaId: string,
   codigoNuevo: string,
-  usuarioOrganizacionId?: string
+  usuarioOrganizacionId?: string,
+  actor?: DatosActor
 ): Promise<void> {
   const client = await pool.connect();
   try {
@@ -121,14 +124,17 @@ export async function cambiarEstado(
     await client.query(
       `INSERT INTO valia.eventos_planilla
          (planilla_id, usuario_organizacion_id, tipo_actor, tipo_evento,
-          estado_anterior_id, estado_nuevo_id)
-       VALUES ($1, $2, $3, 'CAMBIO_ESTADO', $4, $5)`,
+          estado_anterior_id, estado_nuevo_id, ip, user_agent, rol_snapshot)
+       VALUES ($1, $2, $3, 'CAMBIO_ESTADO', $4, $5, $6, $7, $8)`,
       [
         planillaId,
         usuarioOrganizacionId ?? null,
         usuarioOrganizacionId ? "USUARIO" : "SISTEMA",
         actual.rows[0].estado_id,
         nuevo.rows[0].id,
+        actor?.ip?.slice(0, 45) || null,
+        actor?.userAgent || null,
+        actor?.rolSnapshot?.slice(0, 100) || null,
       ]
     );
     await client.query("COMMIT");
@@ -287,14 +293,26 @@ export async function guardarPlanillaCompleta(
       );
     }
 
-    await client.query(
-      `INSERT INTO valia.eventos_planilla
-         (planilla_id, usuario_organizacion_id, organizacion_id,
-          tipo_actor, tipo_evento, estado_nuevo_id, descripcion)
-       VALUES ($1, $2, $3, 'USUARIO', 'PLANILLA_CARGADA', $4,
-               'Planilla recibida y registrada en VALIA.')`,
-      [id, p.usuarioOrganizacionId, p.organizacionId, estadoInicial]
-    );
+    // Un solo evento de carga por acción: si esta carga reemplaza a la anterior,
+    // el evento es PLANILLA_REEMPLAZADA (más abajo) y no se escribe PLANILLA_CARGADA.
+    const reemplazaAhora = !!reemplazo && !!anterior && !("motivo" in anterior);
+    if (!reemplazaAhora) {
+      await client.query(
+        `INSERT INTO valia.eventos_planilla
+           (planilla_id, usuario_organizacion_id, organizacion_id,
+            tipo_actor, tipo_evento, estado_nuevo_id, descripcion,
+            ip, user_agent, rol_snapshot, metadata)
+         VALUES ($1, $2, $3, 'USUARIO', 'PLANILLA_CARGADA', $4,
+                 'Carga inicial de la planilla.', $5, $6, $7, $8)`,
+        [
+          id, p.usuarioOrganizacionId, p.organizacionId, estadoInicial,
+          p.actor?.ip?.slice(0, 45) || null,
+          p.actor?.userAgent || null,
+          p.actor?.rolSnapshot?.slice(0, 100) || null,
+          JSON.stringify({ nombreArchivo: p.nombreArchivo }),
+        ]
+      );
+    }
 
     const fin = await client.query(
       "SELECT id FROM valia.estados_planilla WHERE codigo = $1",
@@ -310,10 +328,16 @@ export async function guardarPlanillaCompleta(
       await client.query(
         `INSERT INTO valia.eventos_planilla
            (planilla_id, usuario_organizacion_id, organizacion_id, tipo_actor, tipo_evento,
-            estado_anterior_id, estado_nuevo_id, descripcion)
+            estado_anterior_id, estado_nuevo_id, descripcion,
+            ip, user_agent, rol_snapshot)
          VALUES ($1, $2, $3, 'USUARIO', 'CAMBIO_ESTADO', $4, $5,
-                 'Estado actualizado tras el procesamiento inicial.')`,
-        [id, p.usuarioOrganizacionId, p.organizacionId, estadoInicial, fin.rows[0].id]
+                 'Estado actualizado tras el procesamiento inicial.', $6, $7, $8)`,
+        [
+          id, p.usuarioOrganizacionId, p.organizacionId, estadoInicial, fin.rows[0].id,
+          p.actor?.ip?.slice(0, 45) || null,
+          p.actor?.userAgent || null,
+          p.actor?.rolSnapshot?.slice(0, 100) || null,
+        ]
       );
     }
 

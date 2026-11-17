@@ -323,28 +323,3 @@ export async function actualizarResultadoPlanillaApp(planilla: PlanillaGuardada)
     );
   }
 }
-
-export async function registrarEventoPlanillaApp(params: {
-  planillaId: string;
-  usuarioOrganizacionId?: string;
-  organizacionId?: string;
-  tipoEvento: string;
-  descripcion?: string;
-  metadata?: unknown;
-}): Promise<void> {
-  await pool.query(
-    `INSERT INTO valia.eventos_planilla
-       (planilla_id, usuario_organizacion_id, organizacion_id, tipo_actor,
-        tipo_evento, descripcion, metadata)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-    [
-      params.planillaId,
-      params.usuarioOrganizacionId ?? null,
-      params.organizacionId ?? null,
-      params.usuarioOrganizacionId ? "USUARIO" : "SISTEMA",
-      params.tipoEvento,
-      params.descripcion ?? null,
-      params.metadata === undefined ? null : JSON.stringify(params.metadata),
-    ]
-  );
-}

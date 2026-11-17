@@ -50,17 +50,24 @@ import {
   actualizarRegistrosValidadosApp,
   actualizarResultadoPlanillaApp,
 } from "./repositories/planillaAppRepository";
-import { guardarEvento, listarEventos } from "./repositories/eventoRepository";
+import { guardarEvento, listarEventos, type DatosActor } from "./repositories/eventoRepository";
 
 const app = express();
+
+/** Quién hace la acción y desde dónde: va en todo evento de una acción de usuario. */
+function datosActor(req: express.Request): DatosActor {
+  return {
+    ip: req.ip,
+    userAgent: req.get("user-agent"),
+    rolSnapshot: req.sesion!.roles.join(","),
+  };
+}
 
 /** Datos del actor que se guardan en el evento de borrado. */
 function datosDeBorrado(req: express.Request) {
   return {
     usuarioOrganizacionId: req.sesion!.usuarioOrganizacionId,
-    ip: req.ip,
-    userAgent: req.get("user-agent"),
-    rolSnapshot: req.sesion!.roles.join(","),
+    ...datosActor(req),
   };
 }
 
@@ -223,7 +230,7 @@ app.post("/api/planillas", (req, res) => {
         camposInferidos: estandar.camposInferidos
       };
 
-      const { reemplazada } = await guardarPlanillaProcesada({
+      await guardarPlanillaProcesada({
         idAlmacen: id,
         organizacionId: req.sesion!.organizacionId,
         usuarioOrganizacionId: req.sesion!.usuarioOrganizacionId,
@@ -235,23 +242,26 @@ app.post("/api/planillas", (req, res) => {
         reemplaza: duplicadaId
           ? { planillaId: duplicadaId, datos: datosDeBorrado(req) }
           : undefined,
+        actor: datosActor(req),
       });
 
-      // PLANILLA_REEMPLAZADA ya se escribió dentro de la transacción del guardado.
-      // El PLANILLA_CARGADA de aquí repite el de guardarPlanillaCompleta: se unifica en la fase 3.
-      if (!reemplazada) {
+      // El evento de carga (PLANILLA_CARGADA o PLANILLA_REEMPLAZADA) ya se escribió
+      // dentro de la transacción del guardado: aquí no se escribe otro.
+
+      if (totalProblemas === 0) {
+        const bufferExcel = generarExcelSIPE(empleados, resumenCSS.verificaciones);
+
+        // Sin problemas, la carga entrega el Excel al momento: eso es la primera descarga.
+        // Se registra después de generar el Excel, para no anotar una descarga que falló.
         await guardarEvento({
           planillaId: id,
           usuarioOrganizacionId: req.sesion!.usuarioOrganizacionId,
           organizacionId: req.sesion!.organizacionId,
-          tipoEvento: "PLANILLA_CARGADA",
-          descripcion: "Carga inicial de la planilla.",
-          metadata: { nombreArchivo: req.file.originalname }
+          tipoEvento: "ARCHIVO_DESCARGADO",
+          descripcion: "Se generó y descargó el Excel final SIPE.",
+          metadata: { origen: "carga_inicial" },
+          ...datosActor(req),
         });
-      }
-
-      if (totalProblemas === 0) {
-        const bufferExcel = generarExcelSIPE(empleados, resumenCSS.verificaciones);
         const nombreSeguro = req.file.originalname.replace(/\.[^/.]+$/, "").replace(/[^a-zA-Z0-9._-]/g, "_");
         
         res.setHeader("Content-Disposition", `attachment; filename="Extraccion_${nombreSeguro}.xlsx"`);
@@ -391,7 +401,7 @@ app.patch("/api/planillas/:id/empleados/:indice", express.json(), bloquearSiAlte
     planilla.estado = nuevoEstado;
 
     await actualizarRegistrosValidadosApp(id, validados);
-    await sincronizarEstado(id, nuevoEstado, req.sesion!.usuarioOrganizacionId);
+    await sincronizarEstado(id, nuevoEstado, req.sesion!.usuarioOrganizacionId, datosActor(req));
     await guardarMetadatosPlanillaApp(planilla);
     await actualizarResultadoPlanillaApp(planilla);
     
@@ -402,6 +412,7 @@ app.patch("/api/planillas/:id/empleados/:indice", express.json(), bloquearSiAlte
       tipoEvento: "CAMPO_CORREGIDO", 
       descripcion: "Se actualizó un campo en el editor.", 
       metadata: { fila: planilla.filas[indice] ?? indice + 1, campo, nuevoValor: valorFinal },
+      ...datosActor(req),
     });
 
     res.json({ 
@@ -440,7 +451,7 @@ app.post("/api/planillas/:id/marcar-corregida", bloquearSiAlterada("marcar la pl
     if (totalProblemas > 0) {
       planilla.estado = "pendiente"; 
       await actualizarRegistrosValidadosApp(id, validados);
-      await sincronizarEstado(id, "pendiente", req.sesion!.usuarioOrganizacionId);
+      await sincronizarEstado(id, "pendiente", req.sesion!.usuarioOrganizacionId, datosActor(req));
       await guardarMetadatosPlanillaApp(planilla);
       await actualizarResultadoPlanillaApp(planilla);
       return res.status(400).json({ 
@@ -453,7 +464,7 @@ app.post("/api/planillas/:id/marcar-corregida", bloquearSiAlterada("marcar la pl
 
     planilla.estado = "corregida"; 
     await actualizarRegistrosValidadosApp(id, validados);
-    await sincronizarEstado(id, "corregida", req.sesion!.usuarioOrganizacionId);
+    await sincronizarEstado(id, "corregida", req.sesion!.usuarioOrganizacionId, datosActor(req));
     await guardarMetadatosPlanillaApp(planilla);
     await actualizarResultadoPlanillaApp(planilla);
     
@@ -463,6 +474,7 @@ app.post("/api/planillas/:id/marcar-corregida", bloquearSiAlterada("marcar la pl
       organizacionId: req.sesion!.organizacionId,
       tipoEvento: "PLANILLA_CORREGIDA", 
       descripcion: "La planilla fue revalidada y marcada como corregida.",
+      ...datosActor(req),
     });
 
     res.json({ exitoso: true, planilla });
@@ -500,7 +512,7 @@ app.get("/api/planillas/:id/descargar", bloquearSiAlterada("descargar la planill
 
       await actualizarRegistrosValidadosApp(id, validados);
       if (planilla.estado !== estadoPrevio) {
-        await sincronizarEstado(id, planilla.estado, req.sesion!.usuarioOrganizacionId);
+        await sincronizarEstado(id, planilla.estado, req.sesion!.usuarioOrganizacionId, datosActor(req));
       }
       await guardarMetadatosPlanillaApp(planilla);
       await actualizarResultadoPlanillaApp(planilla);
@@ -515,23 +527,28 @@ app.get("/api/planillas/:id/descargar", bloquearSiAlterada("descargar la planill
 
     await guardarMetadatosPlanillaApp(planilla);
     await actualizarResultadoPlanillaApp(planilla);
-    
+
+    // Primero se genera el Excel: si falla, cae al catch sin evento ni cambio de estado.
+    const buffer = generarExcelSIPE(planilla.empleados, resumenCSS.verificaciones);
+
+    // Cada descarga deja su evento, también las repetidas.
     await guardarEvento({
-      planillaId: id, 
-      usuarioOrganizacionId: req.sesion!.usuarioOrganizacionId, 
+      planillaId: id,
+      usuarioOrganizacionId: req.sesion!.usuarioOrganizacionId,
       organizacionId: req.sesion!.organizacionId,
-      tipoEvento: "ARCHIVO_DESCARGADO", 
+      tipoEvento: "ARCHIVO_DESCARGADO",
       descripcion: "Se generó y descargó el Excel final SIPE.",
+      metadata: { origen: "descarga" },
+      ...datosActor(req),
     });
 
     if (planilla.estado !== "completada") {
       planilla.estado = "completada";
-      await sincronizarEstado(id, "completada", req.sesion!.usuarioOrganizacionId);
+      await sincronizarEstado(id, "completada", req.sesion!.usuarioOrganizacionId, datosActor(req));
       await guardarMetadatosPlanillaApp(planilla);
       await actualizarResultadoPlanillaApp(planilla);
     }
 
-    const buffer = generarExcelSIPE(planilla.empleados, resumenCSS.verificaciones);
     const nombreSeguro = planilla.nombreArchivo.replace(/\.[^/.]+$/, "").replace(/[^a-zA-Z0-9._-]/g, "_");
 
     res.setHeader("Content-Disposition", `attachment; filename="Extraccion_${nombreSeguro}.xlsx"`);
@@ -584,5 +601,6 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
   res.status(500).json({ exitoso: false, mensaje: "Ocurrió un error interno en el servidor." });
 });
 
-const PORT = Number(process.env.PORT) || 3000;
-app.listen(PORT, () => { console.log(`Servidor ejecutándose en http://localhost:${PORT}`); });
+const PORT = process.env.PORT ? Number(process.env.PORT) : 3000;
+// Se exporta para que las pruebas lo importen con PORT=0 (puerto libre) y lo cierren al terminar.
+export const servidor = app.listen(PORT,() => { console.log(`Servidor ejecutándose en http://localhost:${PORT}`); });

@@ -10,6 +10,7 @@ import {
   ResultadoEliminacion,
   ReemplazoPlanilla,
 } from "../repositories/planillaRepository";
+import type { DatosActor } from "../repositories/eventoRepository";
 import { calcularSha256, guardarOriginal, eliminarOriginal } from "../service/huella";
 import { marcarVerificadaInicial, verificarIntegridadPlanilla } from "../service/integridadService";
 
@@ -46,6 +47,8 @@ export interface ParametrosGuardado {
   snapshot: PlanillaGuardada;
   /** Planilla anterior del mismo archivo que esta sustituye (ver buscarPlanillaReemplazable). */
   reemplaza?: ReemplazoPlanilla;
+  /** Quién carga y desde dónde (ip, user agent, rol): va en los eventos de la carga. */
+  actor?: DatosActor;
 }
 
 /**
@@ -93,6 +96,7 @@ export async function guardarPlanillaProcesada(p: ParametrosGuardado) {
         rutaArchivo,
         periodoMes: mes,
         periodoAnio: anio,
+        actor: p.actor,
       },
       p.empleados.map(aRegistro),
       // Sprint 6: las anomalías de cálculo CSS también dejan la planilla PENDIENTE
@@ -145,10 +149,11 @@ export async function guardarPlanillaProcesada(p: ParametrosGuardado) {
 export async function sincronizarEstado(
   idPlanilla: string,
   estado: string,
-  usuarioOrganizacionId: string
+  usuarioOrganizacionId: string,
+  actor?: DatosActor
 ) {
   if (!esUuid(idPlanilla)) return;
-  await cambiarEstado(idPlanilla, estado.toUpperCase(), usuarioOrganizacionId);
+  await cambiarEstado(idPlanilla, estado.toUpperCase(), usuarioOrganizacionId, actor);
 }
 
 export async function sincronizarEmpleado(
