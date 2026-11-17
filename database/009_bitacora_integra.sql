@@ -7,7 +7,7 @@
 --      ya no borra sus eventos: planilla_id queda como referencia histórica.
 --      ON DELETE SET NULL no sirve: planilla_id es NOT NULL y el trigger rechaza UPDATE.
 --   2. El trigger rechaza también DELETE, no solo UPDATE, aunque lo intente
---      un administrador.
+--      un administrador, mientras el trigger esté activo.
 --   3. Se comprueba que valia_app conserva solo SELECT e INSERT sobre la bitácora.
 BEGIN;
 
@@ -77,5 +77,6 @@ COMMIT;
 --     inexistente; lo controla el backend, que solo inserta para planillas propias.
 --   - El trigger es por fila: no cubre TRUNCATE hecho por un administrador
 --     (valia_app no tiene ese privilegio).
+--   - El dueño de la tabla puede desactivar o borrar el trigger; valia_app no es dueño.
 --   - Las claves hacia usuario_organizacion y organizaciones siguen: no se pueden
 --     borrar un usuario de organización ni una organización con eventos.

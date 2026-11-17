@@ -41,9 +41,10 @@ Orden de ejecución, el mismo que usa `.gitlab-ci.yml`: `001`, `002`, `003` (sol
 
 ## Bitácora íntegra (desde la `009`)
 
-`eventos_planilla.planilla_id` es una referencia histórica sin clave foránea: al eliminar una planilla sus eventos se conservan y el backend añade `PLANILLA_ELIMINADA` en la misma transacción. El trigger `trigger_proteger_eventos` rechaza UPDATE y DELETE sobre la tabla, también para un administrador.
+`eventos_planilla.planilla_id` es una referencia histórica sin clave foránea: al eliminar una planilla sus eventos se conservan y el backend añade `PLANILLA_ELIMINADA` en la misma transacción. El trigger `trigger_proteger_eventos` rechaza UPDATE y DELETE sobre la tabla, también cuando los ejecuta un administrador, mientras el trigger esté activo.
 
 Límites conocidos:
 - Sin clave foránea, la base no impide insertar un evento con un `planilla_id` inexistente; lo controla el backend.
 - El trigger es por fila: no cubre `TRUNCATE` hecho por un administrador (`valia_app` no tiene ese privilegio).
+- El dueño de la tabla (el administrador) puede desactivar o borrar el trigger; `valia_app` no, porque no es dueño.
 - Las claves hacia `usuario_organizacion` y `organizaciones` siguen: no se puede borrar un usuario de organización ni una organización que tenga eventos.
