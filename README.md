@@ -81,7 +81,7 @@ La carpeta `database/` contiene scripts SQL. La carpeta `src/db/` contiene códi
 ### Requisitos
 
 - Node.js 20 o superior
-- PostgreSQL 15 o superior
+- PostgreSQL 15 o superior, instalado o en Docker (ver [PostgreSQL con Docker](#postgresql-con-docker-opcional))
 - DBeaver (opcional, para administrar la base)
 - Una API key de Gemini propia (cada integrante usa la suya)
 
@@ -117,16 +117,21 @@ Conectado a `valia_db` con el administrador, ejecuta en este orden (es el mismo 
 | 4 | `database/006_integridad.sql` | Estado de integridad SHA-256 de cada planilla |
 | 5 | `database/007_trazabilidad.sql` | Estructuras de auditoría y eventos |
 | 6 | `database/008_seguridad_bitacora.sql` | Restringe a `valia_app` la bitácora a SELECT e INSERT |
+| 7 | `database/009_bitacora_integra.sql` | Los eventos sobreviven al borrar una planilla; el trigger rechaza UPDATE y DELETE en la bitácora (Sprint 7) |
 
 `004_queries_dev.sql` (consultas de comprobación) y `005_dev_login.sql` (restablece la credencial local) son opcionales y no se aplican en el CI.
 
-La migración 008 debe ejecutarla un administrador distinto del usuario de la aplicación. En Windows, si tu base ya existía antes de 007 y 008, `pruebas-seguridad/aplicar-permisos-sprint6.ps1` las aplica con respaldo previo.
+Las migraciones 008 y 009 debe ejecutarlas un administrador distinto del usuario de la aplicación. En Windows, si tu base ya existía antes de 007 y 008, `pruebas-seguridad/aplicar-permisos-sprint6.ps1` las aplica con respaldo previo.
+
+**Si tu base es de antes del Sprint 7**, solo te falta la `009`: ejecútala con el administrador. No vuelvas a ejecutar la `007` después de la `009`, porque restauraría el borrado en cascada de los eventos. Detalle en `database/README.md` y `docs/sprint7/BACKEND-S7.md`.
 
 Datos de prueba del seed:
 
 - Organización: Tecnología Istmeña, S.A. con el usuario Carlos Martínez (`carlos@tecnologiaistmena.com`), rol `ELABORADOR_EMPRESA`.
 - Para las pruebas de aislamiento entre organizaciones, `pruebas-seguridad/seed-segunda-organizacion.sql` crea una segunda organización con el usuario `ana@otraempresa.com`.
-- Contraseña de desarrollo de ambos: `Valia123!`. No debe existir fuera de desarrollo.
+- Para probar el rol auditor (`/api/auditoria`, Sprint 7), `pruebas-seguridad/seed-auditor.sql` crea la organización «CSS - Auditoría (pruebas)» con el usuario `auditor@css-pruebas.test`, rol `AUDITOR_CSS`.
+- Los dos scripts de `pruebas-seguridad/` se ejecutan como `valia_app`, después de las migraciones, y se pueden repetir sin duplicar datos. El CI los carga en ese orden.
+- Contraseña de desarrollo de los tres: `Valia123!`. No debe existir fuera de desarrollo.
 - El seed no crea planillas: se generan desde la interfaz o la API.
 
 ### 4. Configurar las variables de entorno
@@ -155,6 +160,50 @@ npm run dev          # http://localhost:3000
 ```
 
 Puedes comprobar cada capa por separado: `http://localhost:3000/test` (API), `http://localhost:3000/api/health/db` (PostgreSQL) y DBeaver (tablas de usuarios, planillas, sesiones y eventos).
+
+### PostgreSQL con Docker (opcional)
+
+Alternativa a instalar PostgreSQL: sustituye los pasos 2 y 3. Sirve igual en PowerShell, CMD o Git Bash, y no hace falta tener `psql` instalado. Requiere Docker Desktop abierto. Ejecuta los comandos desde la carpeta `VALIA/`.
+
+1. Crear el contenedor con PostgreSQL 18 (la versión del CI) y un volumen para conservar los datos. `TU_CLAVE_ADMIN` es la contraseña del administrador `postgres`, que eliges tú:
+
+   ```bash
+   docker run -d --name valia-pg -e POSTGRES_PASSWORD=TU_CLAVE_ADMIN -p 5432:5432 -v valia-pgdata:/var/lib/postgresql postgres:18
+   ```
+
+2. Crear la base y el rol de la aplicación. `TU_CLAVE` es la misma que pondrás en `DATABASE_PASSWORD` del `.env`:
+
+   ```bash
+   docker exec valia-pg psql -U postgres -c "CREATE DATABASE valia_db;"
+   docker exec valia-pg psql -U postgres -d valia_db -c "CREATE ROLE valia_app LOGIN PASSWORD 'TU_CLAVE' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;"
+   ```
+
+3. Copiar los scripts al contenedor y ejecutar las migraciones con el administrador, en el orden del paso 3 (las rutas `tmp/valia/...` van sin `/` inicial a propósito, para que Git Bash no las transforme):
+
+   ```bash
+   docker cp database valia-pg:tmp/valia
+   docker cp pruebas-seguridad valia-pg:tmp/valia/pruebas-seguridad
+   docker exec valia-pg psql -X -v ON_ERROR_STOP=1 -U postgres -d valia_db -f tmp/valia/001_schema.sql
+   docker exec valia-pg psql -X -v ON_ERROR_STOP=1 -U postgres -d valia_db -f tmp/valia/002_catalogos.sql
+   docker exec valia-pg psql -X -v ON_ERROR_STOP=1 -U postgres -d valia_db -f tmp/valia/003_seed_dev.sql
+   docker exec valia-pg psql -X -v ON_ERROR_STOP=1 -U postgres -d valia_db -f tmp/valia/006_integridad.sql
+   docker exec valia-pg psql -X -v ON_ERROR_STOP=1 -U postgres -d valia_db -f tmp/valia/007_trazabilidad.sql
+   docker exec valia-pg psql -X -v ON_ERROR_STOP=1 -U postgres -d valia_db -f tmp/valia/008_seguridad_bitacora.sql
+   docker exec valia-pg psql -X -v ON_ERROR_STOP=1 -U postgres -d valia_db -f tmp/valia/009_bitacora_integra.sql
+   ```
+
+   Los `NOTICE: ... does not exist, skipping` de la `007` y la `009` son normales en una base nueva. Si más adelante vuelves a copiar los scripts (por ejemplo, para una migración nueva), borra antes la copia vieja con `docker exec valia-pg rm -rf tmp/valia`; si no, `docker cp` los mete en una subcarpeta.
+
+4. Cargar los datos de prueba como `valia_app` (opcional, para las pruebas de aislamiento y del auditor):
+
+   ```bash
+   docker exec valia-pg psql -X -v ON_ERROR_STOP=1 -U valia_app -d valia_db -f tmp/valia/pruebas-seguridad/seed-segunda-organizacion.sql
+   docker exec valia-pg psql -X -v ON_ERROR_STOP=1 -U valia_app -d valia_db -f tmp/valia/pruebas-seguridad/seed-auditor.sql
+   ```
+
+5. Seguir con el paso 4 (`.env` con `DATABASE_HOST=localhost` y `DATABASE_PORT=5432`) y el paso 5.
+
+Uso diario: `docker start valia-pg` para encenderlo y `docker stop valia-pg` para apagarlo; los datos quedan en el volumen `valia-pgdata`. Para una consola SQL: `docker exec -it valia-pg psql -U postgres -d valia_db`. Si ya tienes PostgreSQL instalado y usando el puerto 5432, cambia el primer número de `-p` (por ejemplo `-p 5433:5432`) y pon ese puerto en `DATABASE_PORT`.
 
 ## Errores comunes
 
