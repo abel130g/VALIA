@@ -1,0 +1,347 @@
+/* ============================================================
+   VALIA · Inicio de sesión y página 404
+   ============================================================ */
+@layer pages {
+  .login-body {
+    background: var(--superficie);
+  }
+
+  .login-shell {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    min-height: 100dvh;
+  }
+
+  /* ---------- Panel de marca ---------- */
+  .login-marca {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: var(--e-7);
+    padding: var(--e-7) clamp(var(--e-5), 5vw, var(--e-8));
+    overflow: hidden;
+    color: #fff;
+    background: linear-gradient(160deg, var(--marino-800), var(--marino-950) 78%);
+    isolation: isolate;
+  }
+
+  .login-marca::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: url("../../assets/grano.svg") 0 0 / 220px 220px;
+    mix-blend-mode: soft-light;
+    opacity: 0.9;
+    pointer-events: none;
+  }
+
+  /* Malla de degradado que deriva muy lento */
+  .login-malla {
+    position: absolute;
+    inset: -20%;
+    z-index: -2;
+    filter: blur(70px);
+    pointer-events: none;
+  }
+
+  .login-malla i {
+    position: absolute;
+    border-radius: 50%;
+    animation: valia-deriva 40s var(--ease-in-out) infinite;
+    will-change: transform;
+  }
+
+  .login-malla i:nth-child(1) {
+    left: 4%;
+    top: 6%;
+    width: 46%;
+    height: 46%;
+    background: rgb(32 166 122 / 0.42);
+  }
+
+  .login-malla i:nth-child(2) {
+    right: 2%;
+    top: 34%;
+    width: 44%;
+    height: 44%;
+    background: rgb(61 113 153 / 0.5);
+    animation-duration: 52s;
+    animation-direction: reverse;
+  }
+
+  .login-malla i:nth-child(3) {
+    left: 22%;
+    bottom: 2%;
+    width: 40%;
+    height: 40%;
+    background: rgb(18 128 93 / 0.3);
+    animation-duration: 46s;
+    animation-delay: -12s;
+  }
+
+  .login-agua {
+    position: absolute;
+    right: -12%;
+    bottom: -16%;
+    z-index: -1;
+    width: min(74%, 560px);
+    opacity: 0.055;
+    pointer-events: none;
+  }
+
+  .login-marca .marca {
+    padding: 0;
+    animation: valia-aparecer var(--dur-4) var(--ease-out) both;
+  }
+
+  .login-titular {
+    display: grid;
+    gap: var(--e-4);
+    max-width: 30rem;
+  }
+
+  .login-titular .rotulo {
+    color: var(--verde-300);
+    animation: valia-entrar var(--dur-4) var(--ease-out) 60ms both;
+  }
+
+  .login-titular h1 {
+    display: grid;
+    color: #fff;
+    font-size: clamp(2rem, 1.2rem + 2.4vw, 3.25rem);
+    line-height: 1.04;
+    letter-spacing: -0.042em;
+  }
+
+  .login-titular .linea {
+    animation: valia-entrar 600ms var(--ease-out) 120ms both;
+  }
+
+  .login-titular .linea.tenue {
+    color: rgb(255 255 255 / 0.58);
+    animation-delay: 200ms;
+  }
+
+  .login-titular p {
+    max-width: 44ch;
+    color: rgb(255 255 255 / 0.74);
+    font-size: var(--t-16);
+    line-height: 1.6;
+    animation: valia-entrar 600ms var(--ease-out) 280ms both;
+  }
+
+  .login-puntos {
+    display: grid;
+    gap: var(--e-3);
+    padding-top: var(--e-5);
+    border-top: 1px solid rgb(255 255 255 / 0.12);
+    color: rgb(255 255 255 / 0.78);
+    font-size: var(--t-13);
+    animation: valia-aparecer 600ms var(--ease-out) 380ms both;
+  }
+
+  .login-puntos li {
+    display: flex;
+    align-items: center;
+    gap: var(--e-3);
+  }
+
+  .login-puntos .icono {
+    color: var(--verde-300);
+  }
+
+  /* ---------- Formulario ---------- */
+  .login-panel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--e-6);
+    padding: var(--e-7) var(--e-5);
+    background:
+      radial-gradient(70% 50% at 100% 0%, rgb(32 166 122 / 0.06), transparent 70%),
+      var(--superficie);
+  }
+
+  .login-caja {
+    width: min(380px, 100%);
+    margin-top: auto;
+    animation: valia-entrar 520ms var(--ease-out) 120ms both;
+  }
+
+  .login-sello-movil {
+    display: none;
+    margin-bottom: var(--e-5);
+  }
+
+  .login-encabezado {
+    display: grid;
+    gap: var(--e-2);
+  }
+
+  .login-encabezado h2 {
+    font-size: var(--t-28);
+    letter-spacing: -0.032em;
+  }
+
+  .login-encabezado p {
+    color: var(--texto-2);
+  }
+
+  .login-form {
+    display: grid;
+    gap: var(--e-4);
+    margin-top: var(--e-6);
+  }
+
+  .login-campo {
+    display: grid;
+    gap: 6px;
+  }
+
+  .login-campo label {
+    color: var(--gris-700);
+    font-size: var(--t-13);
+    font-weight: 500;
+  }
+
+  .login-entrada {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  .login-entrada > .icono {
+    position: absolute;
+    left: 13px;
+    color: var(--texto-3);
+    pointer-events: none;
+    transition: color var(--dur-2) var(--ease-out);
+  }
+
+  .login-entrada input {
+    width: 100%;
+    min-height: 46px;
+    padding: 0 44px 0 42px;
+    border: 0;
+    border-radius: var(--radio-m);
+    background: var(--superficie);
+    font-size: 0.9375rem;
+    box-shadow: inset 0 0 0 1px var(--linea-fuerte), var(--sombra-1);
+    transition: box-shadow var(--dur-2) var(--ease-out);
+  }
+
+  .login-entrada input::placeholder {
+    color: var(--texto-3);
+  }
+
+  .login-entrada input:focus {
+    outline: none;
+    box-shadow: inset 0 0 0 1px var(--verde-500), 0 0 0 4px rgb(32 166 122 / 0.16);
+  }
+
+  .login-entrada:focus-within > .icono {
+    color: var(--acento-texto);
+  }
+
+  .login-ver {
+    position: absolute;
+    right: 6px;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radio-s);
+    color: var(--texto-2);
+    transition: background-color var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .login-ver:hover {
+      background: var(--gris-100);
+      color: var(--titulo);
+    }
+  }
+
+  .login-submit {
+    min-height: 46px;
+    margin-top: var(--e-2);
+    font-size: 0.9375rem;
+  }
+
+  .login-ayuda {
+    margin-top: var(--e-5);
+    padding-top: var(--e-4);
+    border-top: 1px solid var(--linea);
+    color: var(--texto-2);
+    font-size: var(--t-13);
+  }
+
+  .login-ayuda strong {
+    color: var(--gris-700);
+    font-weight: 500;
+  }
+
+  .login-legal {
+    margin-top: auto;
+    color: var(--texto-3);
+    font-size: var(--t-12);
+  }
+
+  @media (max-width: 860px) {
+    .login-shell {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .login-marca {
+      display: none;
+    }
+
+    .login-sello-movil {
+      display: block;
+    }
+  }
+
+  /* ---------- 404 ---------- */
+  .sin-pagina {
+    display: grid;
+    place-items: center;
+    padding: var(--e-5);
+    background:
+      radial-gradient(60% 50% at 50% 0%, rgb(32 166 122 / 0.08), transparent 70%),
+      var(--fondo);
+  }
+
+  .sin-pagina-caja {
+    display: grid;
+    justify-items: center;
+    gap: var(--e-3);
+    max-width: 30rem;
+    text-align: center;
+    animation: valia-entrar 520ms var(--ease-out) both;
+  }
+
+  .sin-pagina-caja img {
+    margin-bottom: var(--e-3);
+  }
+
+  .sin-pagina-caja h1 {
+    font-size: var(--t-40);
+    letter-spacing: -0.04em;
+  }
+
+  .sin-pagina-caja p {
+    color: var(--texto-2);
+    font-size: var(--t-16);
+  }
+
+  .sin-pagina-acciones {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--e-2);
+    margin-top: var(--e-4);
+  }
+}

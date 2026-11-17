@@ -1,0 +1,224 @@
+/* ============================================================
+   VALIA · Movimiento
+   Reglas: solo transform y opacity; interfaz < 300 ms; todo respeta
+   prefers-reduced-motion; nada animado bloquea un clic o una tecla.
+   ============================================================ */
+
+/* Transición entre páginas (navegadores sin soporte: se ignora) */
+@view-transition {
+  navigation: auto;
+}
+
+@layer motion {
+  @keyframes valia-giro {
+    to { transform: rotate(360deg); }
+  }
+
+  @keyframes valia-brillo {
+    to { transform: translateX(100%); }
+  }
+
+  @keyframes valia-indeterminado {
+    0% { transform: translateX(-110%); }
+    100% { transform: translateX(260%); }
+  }
+
+  @keyframes valia-entrar {
+    from { opacity: 0; transform: translateY(6px); }
+  }
+
+  @keyframes valia-aparecer {
+    from { opacity: 0; }
+  }
+
+  @keyframes valia-escala {
+    from { opacity: 0; transform: scale(0.96); }
+  }
+
+  @keyframes valia-trazo {
+    from { stroke-dashoffset: var(--largo, 20); }
+    to { stroke-dashoffset: 0; }
+  }
+
+  @keyframes valia-respirar {
+    0%, 100% { transform: scale(1); opacity: 0.55; }
+    50% { transform: scale(1.14); opacity: 0; }
+  }
+
+  @keyframes valia-sacudir {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-6px); }
+    40% { transform: translateX(5px); }
+    60% { transform: translateX(-3px); }
+    80% { transform: translateX(2px); }
+  }
+
+  @keyframes valia-destello {
+    from { background-color: rgb(32 166 122 / 0.28); }
+  }
+
+  @keyframes valia-deriva {
+    0% { transform: translate3d(-4%, -3%, 0) rotate(0deg) scale(1); }
+    50% { transform: translate3d(5%, 4%, 0) rotate(8deg) scale(1.08); }
+    100% { transform: translate3d(-4%, -3%, 0) rotate(0deg) scale(1); }
+  }
+
+  @keyframes valia-hormigas {
+    to { stroke-dashoffset: -24; }
+  }
+
+  @keyframes valia-vt-salir {
+    to { opacity: 0; }
+  }
+
+  @keyframes valia-vt-entrar {
+    from { opacity: 0; transform: translateY(8px); }
+  }
+
+  /* Entrada escalonada: la clase la pone ui.js solo en la primera carga */
+  .entra {
+    animation: valia-entrar var(--dur-3) var(--ease-out) both;
+    animation-delay: calc(var(--i, 0) * 40ms);
+  }
+
+  .aparece {
+    animation: valia-aparecer var(--dur-2) var(--ease-out) both;
+  }
+
+  .escala {
+    animation: valia-escala var(--dur-3) var(--ease-out) both;
+  }
+
+  .sacude {
+    animation: valia-sacudir 240ms var(--ease-out);
+  }
+
+  /* El check del sello se dibuja una sola vez */
+  .sello.dibuja {
+    animation: valia-escala var(--dur-3) var(--ease-out) both;
+  }
+
+  .sello.dibuja .sello-check {
+    animation: valia-trazo 400ms var(--ease-out) 160ms both;
+  }
+
+  /* ---------- View Transitions ---------- */
+  .sidebar {
+    view-transition-name: lateral;
+  }
+
+  .app-header {
+    view-transition-name: cabecera;
+  }
+
+  main {
+    view-transition-name: contenido;
+  }
+
+  ::view-transition-group(*) {
+    animation-duration: var(--dur-3);
+    animation-timing-function: var(--ease-out);
+  }
+
+  /* La barra lateral y la cabecera se quedan quietas */
+  ::view-transition-old(lateral),
+  ::view-transition-old(cabecera) {
+    display: none;
+  }
+
+  ::view-transition-new(lateral),
+  ::view-transition-new(cabecera) {
+    animation: none;
+  }
+
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: var(--dur-2);
+  }
+
+  ::view-transition-old(contenido) {
+    animation: valia-vt-salir 90ms var(--ease-out) both;
+  }
+
+  ::view-transition-new(contenido) {
+    animation: valia-vt-entrar var(--dur-2) var(--ease-out) 60ms both;
+  }
+
+  /* Transiciones dentro de la misma página (filtros): solo se mueve la píldora */
+  html.vt-local main {
+    view-transition-name: none;
+  }
+
+  html.vt-local::view-transition-old(root),
+  html.vt-local::view-transition-new(root) {
+    animation: none;
+  }
+
+  html.vt-local::view-transition-old(root) {
+    display: none;
+  }
+
+  ::view-transition-group(nav-pildora),
+  ::view-transition-group(filtro-activo) {
+    animation-duration: var(--dur-2);
+  }
+
+  ::view-transition-old(titulo-planilla),
+  ::view-transition-new(titulo-planilla) {
+    height: 100%;
+    width: auto;
+  }
+
+  /* ---------- Movimiento reducido: fundidos cortos, sin desplazamiento ---------- */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 1ms !important;
+      animation-delay: 0ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+    }
+
+    .entra,
+    .escala,
+    .sello.dibuja {
+      animation: valia-aparecer 120ms linear both !important;
+    }
+
+    .primary:active,
+    .ghost:active,
+    .danger:active,
+    .header-link:active {
+      transform: none !important;
+    }
+
+    .toast.entrando,
+    .toast.saliendo,
+    .dialogo,
+    .user-dropdown {
+      transform: none !important;
+    }
+
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) {
+      animation: none !important;
+    }
+  }
+}
+
+/* Cambio de tema: fundido corto de toda la página, sin mover nada */
+@layer motion {
+  html.vt-tema *,
+  html.vt-tema *::before,
+  html.vt-tema *::after {
+    view-transition-name: none !important;
+  }
+
+  html.vt-tema::view-transition-old(root),
+  html.vt-tema::view-transition-new(root) {
+    animation-duration: var(--dur-3);
+    animation-timing-function: var(--ease-out);
+  }
+}

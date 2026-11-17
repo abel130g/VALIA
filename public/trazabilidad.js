@@ -14,7 +14,22 @@
  *    registrado por el repositorio y por el endpoint) se muestran una sola vez.
  *  - Por defecto se ve un resumen (última acción) y la lista se despliega a pedido.
  *
- * Módulo puro + exportable a Node para pruebas (src/tests/frontendS6.test.ts).
+ * Sprint 7 (PB-12): se agregan los eventos de eliminación y de descarga
+ * (incluida la de la carga inicial). El backend conserva los eventos de una
+ * planilla borrada (migración 009) y registra el propio borrado
+ * (PLANILLA_ELIMINADA). Un tipo desconocido se sigue mostrando como
+ * "Actividad registrada", nunca rompe la vista.
+ *
+ * Forma de los eventos: este módulo es el ÚNICO sitio que la interpreta.
+ *  - Empresa, GET /api/planillas/:id/eventos: id, tipo_evento, descripcion,
+ *    fecha_evento, tipo_actor, metadata, usuario_nombres, usuario_apellidos.
+ *  - Auditor, GET /api/auditoria/planillas/:id/eventos y /api/auditoria/eventos:
+ *    lo mismo más planilla_id, planilla_existe, organizacion_id, organizacion,
+ *    rol_snapshot, ip, user_agent, estado_anterior, estado_nuevo.
+ * Ambas llegan en snake_case; por robustez también se acepta camelCase.
+ * Nunca se muestran ip, user_agent ni prefijos de huella que traiga metadata.
+ *
+ * Módulo puro + exportable a Node para pruebas (src/tests/frontendS6.test.ts y frontendS7.test.ts).
  */
 (function (global) {
   'use strict';
@@ -34,7 +49,11 @@
     gratificacionAguinaldo: 'Aguinaldo', preaviso: 'Preaviso', indemnizacion: 'Indemnización'
   };
 
-  /** tono: carga | edicion | ok | descarga | alerta | info */
+  function esCargaInicial(m) {
+    return !!m && (m.cargaInicial === true || String(m.origen || '').toUpperCase() === 'CARGA_INICIAL');
+  }
+
+  /** tono: carga | edicion | ok | descarga | alerta | borrado | info */
   const CATALOGO = {
     PLANILLA_CARGADA: { titulo: 'Planilla cargada', tono: 'carga',
       detalle: () => 'Se recibió el archivo y se registró su huella de integridad.' },
@@ -50,7 +69,15 @@
     PLANILLA_CORREGIDA: { titulo: 'Planilla revalidada', tono: 'ok',
       detalle: () => 'Se revalidó completa: sin errores ni anomalías de cálculo pendientes.' },
     ARCHIVO_DESCARGADO: { titulo: 'Excel SIPE descargado', tono: 'descarga',
-      detalle: () => 'Se generó el archivo final para SIPE. La planilla queda en solo lectura.' },
+      detalle: m => esCargaInicial(m)
+        ? 'Se generó el Excel SIPE en la misma carga: la planilla llegó sin errores.'
+        : 'Se generó el archivo final para SIPE. La planilla queda en solo lectura.' },
+    ARCHIVO_ORIGINAL_DESCARGADO: { titulo: 'Archivo original descargado', tono: 'descarga',
+      detalle: () => 'Se descargó el archivo tal como se recibió en la carga inicial.' },
+    PLANILLA_ELIMINADA: { titulo: 'Planilla eliminada', tono: 'borrado',
+      detalle: m => String(m && m.motivo || '').toLowerCase() === 'reemplazo'
+        ? 'Se eliminó la planilla al cargar una nueva versión del mismo archivo. Su actividad anterior se conserva en la bitácora.'
+        : 'Se eliminó la planilla. Su actividad anterior se conserva en la bitácora.' },
     INTEGRIDAD_VERIFICADA: { titulo: 'Integridad verificada', tono: 'ok',
       detalle: () => 'El archivo original coincide con su huella digital.' },
     INTEGRIDAD_ALTERADA: { titulo: 'Alteración detectada', tono: 'alerta',
@@ -73,21 +100,50 @@
     try { return JSON.parse(raw); } catch { return {}; }
   }
 
+  const ETIQUETAS_ROL = {
+    ELABORADOR_EMPRESA: 'Elaborador de planillas',
+    ADMIN_EMPRESA: 'Administrador de empresa',
+    OPERADOR_CSS: 'Operador CSS',
+    AUDITOR_CSS: 'Auditor CSS',
+    ADMIN_SEGURIDAD_CSS: 'Administrador de seguridad CSS'
+  };
+
+  /** Lee un campo en snake_case o, si no está, en camelCase. */
+  function leer(ev, snake, camel) {
+    return ev[snake] !== undefined ? ev[snake] : ev[camel];
+  }
+
+  function texto(v) {
+    return typeof v === 'string' ? v.trim() : '';
+  }
+
   function actorDe(ev) {
-    const nombre = [ev.usuario_nombres, ev.usuario_apellidos].filter(Boolean).join(' ').trim();
+    const nombre = [leer(ev, 'usuario_nombres', 'usuarioNombres'), leer(ev, 'usuario_apellidos', 'usuarioApellidos')]
+      .filter(Boolean).join(' ').trim();
     if (nombre) return nombre;
-    return String(ev.tipo_actor || '').toUpperCase() === 'USUARIO' ? 'Usuario de la organización' : 'Sistema VALIA';
+    return String(leer(ev, 'tipo_actor', 'tipoActor') || '').toUpperCase() === 'USUARIO' ? 'Usuario de la organización' : 'Sistema VALIA';
+  }
+
+  /** rol_snapshot llega como "ELABORADOR_EMPRESA" o "A,B" (roles de la sesión). '' si no viene. */
+  function rolDe(ev) {
+    return texto(leer(ev, 'rol_snapshot', 'rolSnapshot'))
+      .split(',').map(r => r.trim()).filter(Boolean)
+      .map(r => ETIQUETAS_ROL[r.toUpperCase()] || r)
+      .join(', ');
   }
 
   /** Convierte un evento de la API en un objeto listo para pintar. null = no se muestra. */
   function normalizar(ev) {
     if (!ev || typeof ev !== 'object') return null;
-    const tipo = String(ev.tipo_evento || '').toUpperCase();
+    const tipo = String(leer(ev, 'tipo_evento', 'tipoEvento') || '').toUpperCase();
     if (!tipo || OCULTOS.has(tipo)) return null;
-    const fecha = new Date(ev.fecha_evento);
+    const fecha = new Date(leer(ev, 'fecha_evento', 'fechaEvento'));
     if (Number.isNaN(fecha.getTime())) return null;
     const meta = leerMetadata(ev.metadata);
     const def = CATALOGO[tipo];
+    const conUsuario = !!(leer(ev, 'usuario_nombres', 'usuarioNombres') || leer(ev, 'usuario_apellidos', 'usuarioApellidos'));
+    const existe = leer(ev, 'planilla_existe', 'planillaExiste');
+    const planillaId = leer(ev, 'planilla_id', 'planillaId');
     return {
       id: String(ev.id ?? ''),
       tipo,
@@ -95,9 +151,18 @@
       detalle: def ? def.detalle(meta) : 'Se registró una acción sobre la planilla.',
       tono: def ? def.tono : 'info',
       actor: actorDe(ev),
-      esSistema: !(ev.usuario_nombres || ev.usuario_apellidos) && String(ev.tipo_actor || '').toUpperCase() !== 'USUARIO',
+      rol: rolDe(ev),
+      esSistema: !conUsuario && String(leer(ev, 'tipo_actor', 'tipoActor') || '').toUpperCase() !== 'USUARIO',
       fecha: fecha.toISOString(),
-      clave: tipo === 'CAMPO_CORREGIDO' ? `${tipo}|${meta.fila}|${meta.campo}` : tipo
+      clave: tipo === 'CAMPO_CORREGIDO' ? `${tipo}|${meta.fila}|${meta.campo}` : tipo,
+      // Solo en la forma del auditor; en la de empresa quedan vacíos.
+      planillaId: planillaId ? String(planillaId) : '',
+      // true / false según el backend; null si la respuesta no lo dice (ruta de empresa).
+      planillaExiste: existe === true || existe === false ? existe : null,
+      organizacion: texto(ev.organizacion),
+      organizacionId: texto(leer(ev, 'organizacion_id', 'organizacionId')),
+      // El nombre del archivo viaja en metadata de PLANILLA_CARGADA, _REEMPLAZADA y _ELIMINADA.
+      archivo: texto(meta.nombreArchivo) || texto(leer(ev, 'nombre_archivo', 'nombreArchivo'))
     };
   }
 
@@ -147,7 +212,7 @@
     const c = { correcciones: 0, descargas: 0, alertas: 0 };
     for (const ev of lista) {
       if (ev.tipo === 'CAMPO_CORREGIDO') c.correcciones++;
-      else if (ev.tipo === 'ARCHIVO_DESCARGADO') c.descargas++;
+      else if (ev.tono === 'descarga') c.descargas++;
       else if (ev.tono === 'alerta') c.alertas++;
     }
     const partes = [];
@@ -164,6 +229,7 @@
       ok: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
       descarga: '<path d="M12 4v12"/><path d="M7 11l5 5 5-5"/><path d="M4 20h16"/>',
       alerta: '<path d="M12 8v5"/><path d="M12 16.5h.01"/><path d="M10.3 3.9L2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
+      borrado: '<path d="M4 6.5h16"/><path d="M9 6.5v-2h6v2"/><path d="M6 6.5l.9 12.6a1.5 1.5 0 0 0 1.5 1.4h7.2a1.5 1.5 0 0 0 1.5-1.4L18 6.5"/>',
       info: '<circle cx="12" cy="12" r="8"/><path d="M12 11v5"/><path d="M12 8h.01"/>'
     }[tono] || '';
     return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${p}</svg>`;
@@ -179,7 +245,7 @@
             <time datetime="${escapar(ev.fecha)}" title="${escapar(fechaLegible(ev.fecha))}">${escapar(haceCuanto(ev.fecha, ahora))}</time>
           </div>
           <p>${escapar(ev.detalle)}</p>
-          <span class="traza-actor">${ev.esSistema ? 'Automático · ' : 'Por '}${escapar(ev.actor)}</span>
+          <span class="traza-actor">${ev.esSistema ? 'Automático · ' : 'Por '}${escapar(ev.actor)}${ev.rol ? ` · ${escapar(ev.rol)}` : ''}</span>
         </div>
       </li>`;
   }
@@ -218,7 +284,7 @@
         : ''}`;
   }
 
-  const api = { preparar, normalizar, htmlPanel, resumenConteos, haceCuanto, CATALOGO, ETIQUETAS_CAMPO, VISIBLES_POR_DEFECTO };
+  const api = { preparar, normalizar, htmlPanel, resumenConteos, haceCuanto, fechaLegible, icono, CATALOGO, ETIQUETAS_CAMPO, ETIQUETAS_ROL, VISIBLES_POR_DEFECTO };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.ValiaTrazabilidad = api;
 })(typeof window !== 'undefined' ? window : globalThis);

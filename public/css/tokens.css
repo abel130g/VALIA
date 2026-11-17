@@ -1,0 +1,216 @@
+/* ============================================================
+   VALIA · Variables de diseño ("Precisión serena")
+   Orden de capas de todo el frontend. Este archivo va primero.
+   ============================================================ */
+@layer tokens, base, layout, components, pages, motion;
+
+@layer tokens {
+  @font-face {
+    font-family: "Geist";
+    src: url("../assets/fonts/Geist-Variable.woff2") format("woff2");
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+  }
+
+  @font-face {
+    font-family: "Geist Mono";
+    src: url("../assets/fonts/GeistMono-Variable.woff2") format("woff2");
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+  }
+
+  :root {
+    color-scheme: light;
+
+
+    /* Marca */
+    --marino-950: #06192a;
+    --marino-900: #0a2740;
+    --marino-800: #103450;
+    --marino-700: #173f5f;
+    --marino-600: #23567d;
+    --marino-500: #3d7199;
+    --verde-700: #0d6a4d;
+    --verde-600: #12805d;
+    --verde-500: #20a67a;
+    --verde-400: #4cc39b;
+    --verde-300: #8fdcc0;
+    --verde-100: #e1f5ec;
+    --verde-50: #f0faf6;
+
+    /* Neutros: una sola familia fría, teñida hacia el marino */
+    --gris-0: #ffffff;
+    --gris-25: #fafbfd;
+    --gris-50: #f4f6f9;
+    --gris-100: #ecf0f4;
+    --gris-200: #dfe5ec;
+    --gris-300: #c9d2dc;
+    --gris-400: #97a5b4;
+    --gris-500: #5f6f80;
+    --gris-600: #48586a;
+    --gris-700: #334154;
+    --gris-800: #1f2b3a;
+    --gris-900: #101a26;
+
+    /* Estados */
+    --ok: #0d6a4d;
+    --ok-fondo: #e6f6ef;
+    --ok-borde: #bde5d3;
+    --aviso: #855400;
+    --aviso-fondo: #fdf4df;
+    --aviso-borde: #f0d898;
+    --peligro: #ad2219;
+    --peligro-fondo: #fdeceb;
+    --peligro-borde: #f3c0bb;
+    --info: #1c5687;
+    --info-fondo: #e8f1f9;
+    --info-borde: #c2d8ec;
+
+    /* Superficies y texto */
+    --fondo: var(--gris-50);
+    --superficie: var(--gris-0);
+    --superficie-suave: var(--gris-25);
+    --linea: rgb(16 52 80 / 0.1);
+    --linea-fuerte: rgb(16 52 80 / 0.18);
+    --texto: var(--gris-900);
+    --texto-2: var(--gris-500);
+    --texto-3: var(--gris-400);
+    --acento: var(--verde-500);
+    --titulo: var(--marino-900);
+    --enlace: var(--marino-600);
+    --acento-texto: var(--verde-600);
+    --ambar: #d99a1c;
+    --peligro-fondo-fuerte: #fbdedb;
+    --tinte: rgb(16 52 80 / 0.06);
+    --vidrio: rgb(244 246 249 / 0.78);
+    --brillo: rgb(255 255 255 / 0.75);
+    --primario-a: var(--marino-700);
+    --primario-b: var(--marino-800);
+    --primario-borde: rgb(255 255 255 / 0.14);
+    --lateral-a: var(--marino-900);
+    --lateral-b: var(--marino-950);
+    --halo-a: rgb(32 166 122 / 0.09);
+    --halo-b: rgb(61 113 153 / 0.12);
+    --bisel: rgb(255 255 255 / 0.9);
+    --luz: rgb(32 166 122 / 0.07);
+    --brillo-tarjeta: none;
+
+    /* Sombras: dos capas, teñidas de marino, luz desde arriba */
+    --sombra-1: 0 1px 2px rgb(10 39 64 / 0.06), 0 1px 1px rgb(10 39 64 / 0.03);
+    --sombra-2: 0 1px 2px rgb(10 39 64 / 0.05), 0 10px 28px -12px rgb(10 39 64 / 0.16);
+    --sombra-3: 0 2px 6px rgb(10 39 64 / 0.07), 0 28px 64px -20px rgb(10 39 64 / 0.34);
+    --anillo: 0 0 0 2px var(--superficie), 0 0 0 4px var(--verde-500);
+
+    /* Radios */
+    --radio-s: 6px;
+    --radio-m: 10px;
+    --radio-l: 16px;
+    --radio-pildora: 999px;
+
+    /* Tipografía */
+    --fuente: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: "Geist Mono", ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+    --t-12: 0.75rem;
+    --t-13: 0.8125rem;
+    --t-14: 0.875rem;
+    --t-16: 1rem;
+    --t-20: 1.25rem;
+    --t-28: 1.75rem;
+    --t-40: 2.5rem;
+
+    /* Espacio */
+    --e-1: 4px;
+    --e-2: 8px;
+    --e-3: 12px;
+    --e-4: 16px;
+    --e-5: 24px;
+    --e-6: 32px;
+    --e-7: 48px;
+    --e-8: 64px;
+
+    /* Estructura */
+    --ancho-lateral: 248px;
+    --alto-cabecera: 60px;
+    --ancho-contenido: 1240px;
+
+    /* Capas */
+    --z-pegado: 10;
+    --z-cabecera: 30;
+    --z-lateral: 40;
+    --z-menu: 50;
+    --z-burbuja: 60;
+    --z-aviso: 70;
+
+    /* Movimiento */
+    --dur-1: 120ms;
+    --dur-2: 180ms;
+    --dur-3: 260ms;
+    --dur-4: 480ms;
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+    --ease-panel: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  /* ---------- Tema oscuro ----------
+     Lo fija tema.js en <html data-tema>. La escala de grises se invierte:
+     0 sigue siendo "superficie" y 900 sigue siendo "texto". */
+  :root[data-tema="oscuro"] {
+    color-scheme: dark;
+
+    --gris-0: #101a26;
+    --gris-25: #142130;
+    --gris-50: #090f17;
+    --gris-100: #1a2838;
+    --gris-200: #223245;
+    --gris-300: #30445a;
+    --gris-400: #6c7f94;
+    --gris-500: #93a4b6;
+    --gris-600: #adbbca;
+    --gris-700: #c6d1dc;
+    --gris-800: #dde5ec;
+    --gris-900: #eef3f7;
+
+    --verde-100: rgb(32 166 122 / 0.2);
+    --verde-50: rgb(32 166 122 / 0.1);
+
+    --ok: #62d3a9;
+    --ok-fondo: rgb(32 166 122 / 0.14);
+    --ok-borde: rgb(32 166 122 / 0.34);
+    --aviso: #ecc062;
+    --aviso-fondo: rgb(217 154 28 / 0.14);
+    --aviso-borde: rgb(217 154 28 / 0.36);
+    --peligro: #ff9087;
+    --peligro-fondo: rgb(229 72 60 / 0.15);
+    --peligro-borde: rgb(229 72 60 / 0.4);
+    --peligro-fondo-fuerte: rgb(229 72 60 / 0.3);
+    --info: #8fc3f0;
+    --info-fondo: rgb(61 133 198 / 0.16);
+    --info-borde: rgb(61 133 198 / 0.38);
+
+    --linea: rgb(150 185 215 / 0.12);
+    --linea-fuerte: rgb(150 185 215 / 0.22);
+    --titulo: #f3f7fa;
+    --enlace: #8fc3f0;
+    --acento-texto: #62d3a9;
+    --ambar: #e3a630;
+    --tinte: rgb(150 185 215 / 0.09);
+    --vidrio: rgb(9 15 23 / 0.74);
+    --brillo: rgb(255 255 255 / 0.06);
+    --primario-a: #2f6c9c;
+    --primario-b: #23567d;
+    --primario-borde: rgb(255 255 255 / 0.2);
+    --lateral-a: #0c1c2c;
+    --lateral-b: #08131e;
+    --halo-a: rgb(32 166 122 / 0.13);
+    --halo-b: rgb(47 108 156 / 0.24);
+    --bisel: rgb(255 255 255 / 0.07);
+    --luz: rgb(140 200 255 / 0.075);
+    --brillo-tarjeta: linear-gradient(180deg, rgb(255 255 255 / 0.028), transparent 140px);
+
+    --sombra-1: 0 1px 2px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(150 185 215 / 0.04);
+    --sombra-2: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 30px -12px rgb(0 0 0 / 0.7);
+    --sombra-3: 0 2px 6px rgb(0 0 0 / 0.45), 0 30px 70px -20px rgb(0 0 0 / 0.85);
+  }
+}

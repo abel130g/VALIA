@@ -10,8 +10,26 @@ function status(mensaje, tipo = '') {
 function setSubmitting(activo) {
   const btn = $('submit');
   btn.disabled = activo;
+  btn.setAttribute('aria-busy', String(activo));
   const texto = btn.querySelector('.login-submit-text');
   if (texto) texto.textContent = activo ? 'Verificando…' : 'Entrar a VALIA';
+
+  // Indicador de trabajo dentro del botón (reemplaza a la flecha mientras se verifica).
+  const flecha = btn.querySelector('.flecha');
+  let giro = btn.querySelector('.giro');
+  if (activo && !giro) {
+    giro = document.createElement('span');
+    giro.className = 'giro';
+    giro.setAttribute('aria-hidden', 'true');
+    btn.appendChild(giro);
+  }
+  if (!activo && giro) giro.remove();
+  if (flecha) flecha.toggleAttribute('hidden', activo);
+}
+
+/** Sacudida breve del formulario cuando las credenciales fallan. */
+function sacudir() {
+  if (window.ValiaUI) window.ValiaUI.animarClase($('login-caja'), 'sacude');
 }
 
 const params = new URLSearchParams(location.search);
@@ -27,7 +45,8 @@ $('toggle-password').addEventListener('click', () => {
   const input = $('password');
   const mostrar = input.type === 'password';
   input.type = mostrar ? 'text' : 'password';
-  $('toggle-password').textContent = mostrar ? 'Ocultar' : 'Mostrar';
+  $('toggle-password-icono').setAttribute('href', `assets/icons.svg#${mostrar ? 'ojo-cerrado' : 'ojo'}`);
+  $('toggle-password').setAttribute('aria-pressed', String(mostrar));
   $('toggle-password').setAttribute(
     'aria-label',
     mostrar ? 'Ocultar contraseña' : 'Mostrar contraseña'
@@ -54,12 +73,14 @@ $('login-form').addEventListener('submit', async event => {
 
   if (!email || !password) {
     status('Ingresa tu correo y contraseña para continuar.', 'error');
+    sacudir();
     (!email ? emailInput : passwordInput).focus();
     return;
   }
 
   if (!emailInput.checkValidity()) {
     status('Ingresa un correo electrónico válido.', 'error');
+    sacudir();
     emailInput.focus();
     return;
   }
@@ -90,6 +111,7 @@ $('login-form').addEventListener('submit', async event => {
   } catch (error) {
     status(error instanceof Error ? error.message : 'No se pudo iniciar sesión.', 'error');
     setSubmitting(false);
+    sacudir();
     passwordInput.select();
   }
 });

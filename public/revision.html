@@ -2,105 +2,170 @@
 <html lang="es">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#0a2740" />
+  <meta name="description" content="Revisión, corrección y descarga de una planilla en VALIA. Para el auditor, consulta de solo lectura." />
   <title>Revisión de planilla · VALIA</title>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+  <link rel="preload" href="assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/base.css" />
+  <link rel="stylesheet" href="css/layout.css" />
+  <link rel="stylesheet" href="css/components.css" />
+  <link rel="stylesheet" href="css/pages/revision.css" />
+  <link rel="stylesheet" href="css/acabado.css" />
+  <link rel="stylesheet" href="css/motion.css" />
+  <script src="tema.js"></script>
+  <script src="ui.js" defer></script>
   <script src="auth.js" defer></script>
   <script src="integridad.js" defer></script>
   <script src="mensajes.js" defer></script>
   <script src="trazabilidad.js" defer></script>
   <script src="revision.js" defer></script>
 </head>
-<body class="revision-body">
+<body class="app" data-pagina="revision">
+  <a class="saltar" href="#contenido">Saltar al contenido</a>
+
   <aside class="sidebar">
-  <a class="brand-logo" href="./" aria-label="VALIA, inicio">
-    <img
-      src="assets/valia2.png"
-      alt="VALIA — Validación Inteligente Automatizada"
-    />
-  </a>
-
-  <nav class="sidebar-nav" aria-label="Navegación principal">
-    <div class="nav-label">Espacio de trabajo</div>
-
-    <a class="nav-item" href="./">
-      <span class="nav-icon" aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
-             stroke="currentColor" stroke-width="1.8"
-             stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-          <polyline points="17 8 12 3 7 8" />
-          <line x1="12" y1="3" x2="12" y2="15" />
-        </svg>
+    <a class="marca" href="./" aria-label="VALIA, inicio">
+      <img src="assets/valia-sello.svg" width="34" height="34" alt="" />
+      <span class="marca-texto">
+        <strong>VALIA</strong>
+        <small>Validación Inteligente Automatizada</small>
       </span>
-      Cargar planilla
     </a>
 
-    <a class="nav-item active" href="dashboard.html" aria-current="page">
-      <span class="nav-icon" aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
-             stroke="currentColor" stroke-width="1.8"
-             stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3" y="3" width="7" height="7" rx="1" />
-          <rect x="14" y="3" width="7" height="7" rx="1" />
-          <rect x="3" y="14" width="7" height="7" rx="1" />
-          <rect x="14" y="14" width="7" height="7" rx="1" />
-        </svg>
-      </span>
-      Mis planillas
-    </a>
-  </nav>
+    <nav class="sidebar-nav" aria-label="Navegación principal">
+      <span class="rotulo nav-rotulo">Espacio de trabajo</span>
+      <a class="nav-item" href="./" data-nav="carga" data-solo-edicion>
+        <i class="nav-pildora" aria-hidden="true"></i>
+        <svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#subir"></use></svg>
+        <span>Cargar planilla</span>
+      </a>
+      <a class="nav-item active" href="dashboard.html" data-nav="historial" aria-current="page">
+        <i class="nav-pildora" aria-hidden="true"></i>
+        <svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#planillas"></use></svg>
+        <span>Mis planillas</span>
+      </a>
+      <a class="nav-item" href="bitacora.html" data-nav="bitacora" data-solo-auditor>
+        <i class="nav-pildora" aria-hidden="true"></i>
+        <svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#bitacora"></use></svg>
+        <span>Bitácora</span>
+      </a>
+    </nav>
 
-  <div class="sidebar-bottom">
-    <span class="small-rule"></span>
-    <p>Claridad en cada archivo.<br />Confianza en cada paso.</p>
-    <small>VALIA · Recepción de planillas</small>
-  </div>
-</aside>
+    <div class="sidebar-pie">
+      <p>Claridad en cada archivo.<br />Confianza en cada paso.</p>
+      <small>VALIA · Recepción de planillas</small>
+    </div>
+  </aside>
 
   <div class="workspace">
     <header class="app-header">
-      <div class="header-context">
-        <span>Planillas <span class="slash">/</span> <strong>Revisión</strong></span>
-      </div>
+      <a class="header-marca" href="./" aria-label="VALIA, inicio">
+        <img src="assets/valia-sello-color.svg" width="28" height="28" alt="" />
+      </a>
+      <nav class="migas" aria-label="Ubicación">
+        <span>Planillas</span>
+        <span class="slash" aria-hidden="true">/</span>
+        <strong>Revisión</strong>
+      </nav>
       <div class="header-actions">
-        <a class="header-link" href="dashboard.html">← Volver al historial</a>
+        <a class="header-link" href="dashboard.html"><svg class="icono s" aria-hidden="true" focusable="false"><use href="assets/icons.svg#flecha-izq"></use></svg> Volver al historial</a>
         <div id="user-menu-root"></div>
       </div>
     </header>
 
-    <main class="revision-main">
-      <div id="loading" class="status">Cargando planilla…</div>
-      <div id="error" class="status error" hidden></div>
+    <main id="contenido" class="revision-main">
+      <div id="error" class="tarjeta vacio" role="alert" hidden>
+        <div class="vacio-icono" aria-hidden="true"><svg class="icono l" aria-hidden="true" focusable="false"><use href="assets/icons.svg#alerta"></use></svg></div>
+        <strong>No se pudo abrir la planilla</strong>
+        <p id="error-texto"></p>
+        <a class="primary" href="dashboard.html">Volver al historial</a>
+      </div>
 
       <div id="content" hidden>
-        <div class="revision-header">
-          <div>
-            <div class="eyebrow" id="modo-titulo">CONSULTA DE PLANILLA</div>
+        <header class="rev-cabecera">
+          <div class="rev-identidad">
+            <span class="rotulo" id="modo-titulo">Consulta de planilla</span>
             <h1 id="rev-titulo">—</h1>
-            <p class="intro" id="rev-meta">—</p>
+            <div class="rev-meta" id="rev-meta"></div>
           </div>
-          <div class="revision-actions">
-            <button id="btn-modo" class="ghost" type="button" aria-pressed="false" disabled>Editar planilla</button>
-            <button id="btn-marcar" class="primary" disabled>Marcar corregida</button>
-            <button id="btn-descargar" class="primary" disabled>Descargar Excel SIPE</button>
+          <div class="rev-acciones">
+            <button id="btn-modo" class="ghost" type="button" aria-pressed="false" disabled hidden data-solo-edicion>Editar planilla</button>
+            <button id="btn-marcar" class="primary" type="button" disabled hidden data-solo-edicion>Marcar corregida</button>
+            <button id="btn-descargar" class="primary acento" type="button" disabled hidden data-solo-edicion>Descargar Excel SIPE</button>
           </div>
+        </header>
+
+        <div id="resumen" class="resumen" role="status" aria-live="polite"></div>
+
+        <div class="rev-rejilla">
+          <section class="rev-principal" aria-label="Registros de la planilla">
+            <div id="avisos-planilla" class="avisos-planilla" hidden></div>
+            <ul id="anomalias" class="anomalias" aria-label="Anomalías de cálculo CSS" hidden></ul>
+
+            <section id="ficha-auditor" class="tarjeta ficha" aria-labelledby="ficha-titulo" hidden>
+              <div class="ficha-cabecera">
+                <h2 id="ficha-titulo">Datos de la planilla</h2>
+                <p class="ficha-sub">Vista de auditoría: totales y errores por fila, sin los datos de los trabajadores.</p>
+              </div>
+              <dl id="ficha-datos" class="ficha-datos"></dl>
+            </section>
+
+            <section id="ficha-errores" class="tarjeta ficha" aria-labelledby="ficha-errores-titulo" hidden>
+              <div class="ficha-cabecera">
+                <h2 id="ficha-errores-titulo">Errores de procesamiento</h2>
+                <p id="ficha-errores-sub" class="ficha-sub"></p>
+              </div>
+              <div class="ficha-tabla">
+                <table class="tabla-datos">
+                  <thead>
+                    <tr>
+                      <th scope="col">Fila</th>
+                      <th scope="col">Campo</th>
+                      <th scope="col">Mensaje</th>
+                    </tr>
+                  </thead>
+                  <tbody id="ficha-errores-cuerpo"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <div id="tabla-tarjeta" class="tarjeta tabla-tarjeta">
+              <div class="tabla-wrapper" id="tabla-wrapper">
+                <table id="tabla" class="tabla-excel"></table>
+              </div>
+              <div id="nav-errores" class="nav-errores" hidden>
+                <span class="nav-errores-marca" aria-hidden="true"><svg class="icono s" aria-hidden="true" focusable="false"><use href="assets/icons.svg#alerta"></use></svg></span>
+                <div class="nav-errores-texto">
+                  <strong id="nav-errores-pos">Error 1 de 1</strong>
+                  <span id="nav-errores-detalle"></span>
+                </div>
+                <button id="nav-errores-ant" type="button" class="ghost s icon-action" aria-label="Error anterior"><svg class="icono s" aria-hidden="true" focusable="false"><use href="assets/icons.svg#flecha-arriba"></use></svg></button>
+                <button id="nav-errores-sig" type="button" class="ghost s">Siguiente <svg class="icono s" aria-hidden="true" focusable="false"><use href="assets/icons.svg#flecha-abajo"></use></svg></button>
+              </div>
+            </div>
+          </section>
+
+          <aside class="rev-panel" aria-label="Integridad y actividad">
+            <section id="panel-integridad" class="tarjeta rev-bloque" aria-label="Integridad del archivo" hidden>
+              <div id="integridad" class="integridad-card"></div>
+              <div id="huella" class="huella" hidden></div>
+            </section>
+            <section id="trazabilidad" class="tarjeta rev-bloque traza-card" aria-label="Actividad de la planilla" hidden></section>
+          </aside>
         </div>
-
-        <div id="aviso" class="aviso" role="alert" hidden></div>
-
-        <section id="integridad" class="integridad-card" aria-label="Integridad del archivo" hidden></section>
-
-        <section id="trazabilidad" class="traza-card" aria-label="Actividad de la planilla" hidden></section>
-
-        <div id="resumen" class="status" role="status" aria-live="polite"></div>
-
-        <ul id="anomalias" class="anomalias-lista" aria-label="Anomalías de cálculo CSS" hidden></ul>
-
-        <div class="tabla-wrapper">
-          <table id="tabla" class="tabla-excel"></table>
+      </div>
+      <div id="loading" class="rev-carga" role="status" aria-label="Cargando planilla">
+        <div class="esqueleto rev-carga-titulo"></div>
+        <div class="esqueleto rev-carga-chips"></div>
+        <div class="esqueleto rev-carga-banda"></div>
+        <div class="rev-carga-rejilla">
+          <div class="esqueleto rev-carga-tabla"></div>
+          <div class="esqueleto rev-carga-panel"></div>
         </div>
-
       </div>
     </main>
   </div>
