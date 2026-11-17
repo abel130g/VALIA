@@ -1,12 +1,13 @@
 import { EmpleadoSIPE, EmpleadoValidado, contarResultados } from "../service/normalizador";
 import type { PlanillaGuardada } from "../service/almacen";
-import { pool } from "../db/pool";
 import {
   guardarPlanillaCompleta,
   cambiarEstado,
   actualizarRegistro,
   eliminarPlanillaBd,
   NuevoRegistro,
+  DatosBorrado,
+  ResultadoEliminacion,
 } from "../repositories/planillaRepository";
 import { calcularSha256, guardarOriginal, eliminarOriginal } from "../service/huella";
 import { marcarVerificadaInicial } from "../service/integridadService";
@@ -134,15 +135,15 @@ export async function sincronizarEmpleado(
   );
 }
 
-export async function eliminarPlanillaPersistida(idPlanilla: string) {
-  if (!esUuid(idPlanilla)) return;
+export async function eliminarPlanillaPersistida(
+  idPlanilla: string,
+  organizacionId: string,
+  datos: DatosBorrado
+): Promise<ResultadoEliminacion> {
+  if (!esUuid(idPlanilla)) return { eliminada: false, motivo: "NO_ENCONTRADA" };
 
-  const r = await pool.query(
-    "SELECT ruta_archivo FROM valia.planillas WHERE id = $1",
-    [idPlanilla]
-  );
-  const ruta: string | null = r.rows[0]?.ruta_archivo ?? null;
-
-  await eliminarPlanillaBd(idPlanilla);
-  if (ruta) await eliminarOriginal(ruta);
+  const r = await eliminarPlanillaBd(idPlanilla, organizacionId, datos);
+  // El archivo se borra después del COMMIT: un unlink no se puede revertir.
+  if (r.eliminada && r.rutaArchivo) await eliminarOriginal(r.rutaArchivo);
+  return r;
 }

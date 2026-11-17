@@ -55,6 +55,24 @@ import { guardarEvento, listarEventos } from "./repositories/eventoRepository";
 
 const app = express();
 
+/** Datos del actor que se guardan en el evento de borrado. */
+function datosDeBorrado(req: express.Request) {
+  return {
+    usuarioOrganizacionId: req.sesion!.usuarioOrganizacionId,
+    ip: req.ip,
+    userAgent: req.get("user-agent"),
+    rolSnapshot: req.sesion!.roles.join(","),
+  };
+}
+
+function responderPlanillaCompletada(res: express.Response) {
+  return res.status(409).json({
+    exitoso: false,
+    codigo: "PLANILLA_COMPLETADA",
+    mensaje: "No se puede eliminar una planilla completada: ya se generó su archivo para SIPE.",
+  });
+}
+
 app.use(express.json());
 app.use(express.static("public"));
 
@@ -185,10 +203,17 @@ app.post("/api/planillas", (req, res) => {
               (p.estado === "pendiente" || p.estado === "corregida")
       );
 
+      // Si la anterior no se puede borrar (p. ej. integridad ALTERADA), se conserva
+      // como evidencia y la nueva entra como carga normal, no como reemplazo.
+      let reemplazada = false;
       if (duplicada) {
         const rutaVieja = path.join(process.cwd(), "storage", "originales", `${duplicada.id}.bin`);
         if (fs.existsSync(rutaVieja)) fs.unlinkSync(rutaVieja);
-        await eliminarPlanillaPersistida(duplicada.id);
+        const borrado = await eliminarPlanillaPersistida(duplicada.id, req.sesion!.organizacionId, {
+          ...datosDeBorrado(req),
+          motivo: "reemplazo",
+        });
+        reemplazada = borrado.eliminada;
       }
 
       const planilla: PlanillaGuardada = {
@@ -225,8 +250,8 @@ app.post("/api/planillas", (req, res) => {
         planillaId: id,
         usuarioOrganizacionId: req.sesion!.usuarioOrganizacionId,
         organizacionId: req.sesion!.organizacionId,
-        tipoEvento: duplicada ? "PLANILLA_REEMPLAZADA" : "PLANILLA_CARGADA",
-        descripcion: duplicada ? "Se subió una nueva versión que reemplazó a la anterior." : "Carga inicial de la planilla.",
+        tipoEvento: reemplazada ? "PLANILLA_REEMPLAZADA" : "PLANILLA_CARGADA",
+        descripcion: reemplazada ? "Se subió una nueva versión que reemplazó a la anterior." : "Carga inicial de la planilla.",
         metadata: { nombreArchivo: req.file.originalname }
       });
 
@@ -525,14 +550,34 @@ app.get("/api/planillas/:id/descargar", bloquearSiAlterada("descargar la planill
   }
 });
 
-app.delete("/api/planillas/:id", async (req, res) => {
+// PB-12: el borrado queda en la bitácora (PLANILLA_ELIMINADA, en la misma transacción)
+// y no se permite sobre planillas completadas ni alteradas (409).
+app.delete("/api/planillas/:id", bloquearSiAlterada("eliminar la planilla"), async (req, res) => {
   try {
     const id = req.params.id;
     const planilla = await obtenerPlanillaApp(id, req.sesion!.organizacionId);
     if (!planilla) return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
-    await eliminarPlanillaPersistida(id);
+    if (planilla.estado === "completada") return responderPlanillaCompletada(res);
+
+    const r = await eliminarPlanillaPersistida(id, req.sesion!.organizacionId, {
+      ...datosDeBorrado(req),
+      motivo: "eliminacion",
+    });
+    // Rechazos detectados ya dentro de la transacción (otra petición cambió la planilla).
+    if (!r.eliminada) {
+      if (r.motivo === "COMPLETADA") return responderPlanillaCompletada(res);
+      if (r.motivo === "ALTERADA") {
+        return res.status(409).json({
+          exitoso: false,
+          codigo: "INTEGRIDAD_ALTERADA",
+          mensaje: "No se puede eliminar la planilla: se detectó una alteración en el archivo original.",
+        });
+      }
+      return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
+    }
     res.json({ exitoso: true, mensaje: "Planilla eliminada correctamente." });
   } catch (error) {
+    console.error("Error eliminando planilla:", error);
     res.status(500).json({ exitoso: false, mensaje: "No se pudo eliminar la planilla." });
   }
 });
