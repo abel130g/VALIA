@@ -6,7 +6,7 @@ import { STORAGE } from './apoyo/almacenTemporal';
 import test, { after, before, mock } from 'node:test';
 import assert from 'node:assert';
 import { randomUUID } from 'crypto';
-import { readFileSync, rmSync } from 'fs';
+import { readFileSync, rmSync, writeFileSync } from 'fs';
 import * as path from 'path';
 import type { Server } from 'http';
 import type { AddressInfo } from 'net';
@@ -219,4 +219,55 @@ test('editar, marcar corregida y borrar dejan ip, user_agent y rol_snapshot', as
   assert.strictEqual(contar(evs, 'PLANILLA_ELIMINADA'), 1);
   assert.ok(evs.filter((e) => e.tipo_actor === 'USUARIO').length >= 4);
   exigirDatosDelActor(evs);
+});
+
+// Petición de Frontend: la carga informa si reemplazó una planilla anterior.
+// 422 → campo `reemplazoDe`; 200 → cabecera `X-Planilla-Reemplazada` (expuesta a CORS).
+async function subirCrudo(archivo: string, nombre: string) {
+  const form = new FormData();
+  form.append('archivo', new Blob([readFileSync(path.join(DATASET, archivo))], { type: 'text/csv' }), nombre);
+  const r = await pedir('/api/planillas', { method: 'POST', body: form });
+  const cuerpo = r.status === 200 ? (await r.arrayBuffer(), null) : await r.json();
+  const id = r.status === 200 ? r.headers.get('x-planilla-id')! : cuerpo.id;
+  creadas.add(id);
+  return { status: r.status, id, cuerpo, reemplazada: r.headers.get('x-planilla-reemplazada'), expuestas: r.headers.get('access-control-expose-headers') ?? '' };
+}
+
+test('carga con problemas: reemplazoDe es null la primera vez y el id anterior al reemplazar', async () => {
+  const nombre = `pb12-${randomUUID()}.csv`;
+  const primera = await subirCrudo('planilla_octubre_demo.csv', nombre);
+  assert.strictEqual(primera.status, 422);
+  assert.strictEqual(primera.cuerpo.reemplazoDe, null);
+
+  const segunda = await subirCrudo('planilla_octubre_demo.csv', nombre);
+  assert.strictEqual(segunda.status, 422);
+  assert.strictEqual(segunda.cuerpo.reemplazoDe, primera.id);
+});
+
+test('carga sin problemas: X-Planilla-Reemplazada solo aparece si reemplazó, y se expone', async () => {
+  const sola = await subirCrudo('planilla_noviembre.csv', `pb12-${randomUUID()}.csv`);
+  assert.strictEqual(sola.status, 200);
+  assert.strictEqual(sola.reemplazada, null);
+  assert.match(sola.expuestas, /X-Planilla-Reemplazada/);
+
+  // Una pendiente (422) reemplazada por una versión corregida (200) con el mismo nombre.
+  const nombre = `pb12-${randomUUID()}.csv`;
+  const pendiente = await subirCrudo('planilla_octubre_demo.csv', nombre);
+  assert.strictEqual(pendiente.status, 422);
+  const corregida = await subirCrudo('planilla_noviembre.csv', nombre);
+  assert.strictEqual(corregida.status, 200);
+  assert.strictEqual(corregida.reemplazada, pendiente.id);
+});
+
+test('si la anterior está ALTERADA se conserva y la carga no informa reemplazo', async () => {
+  const nombre = `pb12-${randomUUID()}.csv`;
+  const vieja = await subirCrudo('planilla_octubre_demo.csv', nombre);
+  assert.strictEqual(vieja.status, 422);
+  writeFileSync(path.join(STORAGE, 'originales', vieja.id), 'contenido manipulado');
+
+  const nueva = await subirCrudo('planilla_octubre_demo.csv', nombre);
+  assert.strictEqual(nueva.status, 422);
+  assert.strictEqual(nueva.cuerpo.reemplazoDe, null);
+  const sigue = await pool.query('SELECT 1 FROM valia.planillas WHERE id = $1', [vieja.id]);
+  assert.strictEqual(sigue.rowCount, 1, 'La alterada se conserva como evidencia');
 });

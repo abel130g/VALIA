@@ -315,7 +315,7 @@ app.post("/api/planillas", (req, res) => {
         camposInferidos: estandar.camposInferidos
       };
 
-      await guardarPlanillaProcesada({
+      const guardada = await guardarPlanillaProcesada({
         idAlmacen: id,
         organizacionId: req.sesion!.organizacionId,
         usuarioOrganizacionId: req.sesion!.usuarioOrganizacionId,
@@ -329,6 +329,9 @@ app.post("/api/planillas", (req, res) => {
           : undefined,
         actor: datosActor(req),
       });
+
+      // Solo se informa el reemplazo si de verdad se hizo (una anterior ALTERADA se conserva).
+      const reemplazoDe = guardada.reemplazada && duplicadaId ? duplicadaId : null;
 
       // El evento de carga (PLANILLA_CARGADA o PLANILLA_REEMPLAZADA) ya se escribió
       // dentro de la transacción del guardado: aquí no se escribe otro.
@@ -357,7 +360,8 @@ app.post("/api/planillas", (req, res) => {
         res.setHeader("X-Anomalias", String(0));
         res.setHeader("X-Campos-Inferidos", String(estandar.camposInferidos.length));
         res.setHeader("X-Problemas-Planilla", String(problemasPlanilla.length));
-        res.setHeader("Access-Control-Expose-Headers", "Content-Disposition, X-Planilla-Id, X-Empleados, X-Advertencias, X-Anomalias, X-Campos-Inferidos, X-Problemas-Planilla");
+        if (reemplazoDe) res.setHeader("X-Planilla-Reemplazada", reemplazoDe);
+        res.setHeader("Access-Control-Expose-Headers", "Content-Disposition, X-Planilla-Id, X-Empleados, X-Advertencias, X-Anomalias, X-Campos-Inferidos, X-Problemas-Planilla, X-Planilla-Reemplazada");
 
         return res.status(200).send(bufferExcel);
       }
@@ -369,7 +373,8 @@ app.post("/api/planillas", (req, res) => {
         totalErrores: todosLosErrores.length,
         totalAnomalias: resumenCSS.totalAnomalias,
         totalCamposInferidos: estandar.camposInferidos.length,
-        problemasPlanilla
+        problemasPlanilla,
+        reemplazoDe
       });
     } catch (error) {
       return responderError(res, error);
