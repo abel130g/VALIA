@@ -153,6 +153,22 @@ function periodoDeLaTasa() {
   return planilla.periodoDetectado !== undefined ? planilla.periodoDetectado : planilla.periodo;
 }
 
+/**
+ * El backend rellena `periodo` con el mes actual cuando un CSV/Excel no trae período. Solo
+ * `periodoDetectado: null` lo indica; si la propiedad no existe (planillas antiguas, ficha del
+ * auditor) se conserva el comportamiento anterior y se muestra `periodo`.
+ */
+function periodoNoIndicado() {
+  return planilla.periodoDetectado === null || planilla.periodoDetectado === '';
+}
+
+function textoPeriodo() {
+  if (periodoNoIndicado()) {
+    return planilla.periodo ? `Período no indicado en el documento (se asumió ${planilla.periodo})` : 'Período no indicado en el documento';
+  }
+  return `Período ${planilla.periodo || 'sin indicar'}`;
+}
+
 function problemasDePlanilla() {
   return (Array.isArray(planilla.problemasPlanilla) ? planilla.problemasPlanilla : [])
     .filter(p => p && typeof p.mensaje === 'string' && p.mensaje.trim());
@@ -204,7 +220,9 @@ function renderizarMeta() {
     chip(`estado ${est.clase}`, est.texto),
     chip('plano', (auditor ? planilla.organizacion : planilla.nombreEmpresa) || 'Organización', 'edificio'),
     auditor && planilla.ruc ? chip('plano', `RUC ${planilla.ruc}`) : null,
-    chip('plano', `Período ${planilla.periodo || 'sin indicar'}`),
+    periodoNoIndicado()
+      ? chip('warning', textoPeriodo(), null, 'El documento no trae período; VALIA usó el mes de la carga. La cuota patronal no se puede verificar.')
+      : chip('plano', textoPeriodo()),
     chip('plano', plural(Number(planilla.totalEmpleados || 0), 'empleado', 'empleados')),
     auditor ? null : chipCuotaPatronal(),
     e > 0 ? chip('warning', plural(e, 'error de datos', 'errores de datos')) : null,
@@ -284,7 +302,7 @@ function renderizarFicha() {
   $('ficha-datos').replaceChildren(
     dato('Organización', planilla.organizacion),
     dato('RUC', planilla.ruc),
-    dato('Período', planilla.periodo),
+    dato('Período', periodoNoIndicado() ? textoPeriodo() : planilla.periodo),
     dato('Archivo', planilla.nombreArchivo),
     dato('Formato', planilla.formato ? String(planilla.formato).toUpperCase() : null),
     dato('Tamaño', tamanoLegible(planilla.tamanoBytes)),
@@ -1036,7 +1054,12 @@ async function cargar() {
 
   // La ruta depende del rol: se espera a conocerlo antes de pedir nada.
   const usuario = await window.ValiaAuth.listo;
-  if (!usuario) return; // sin sesión: auth.js ya redirige
+  if (!usuario) {
+    // Sin sesión auth.js redirige (401). Si /me falló por otra causa (red, 5xx) no se deja la
+    // pantalla de carga infinita: se explica y se permite reintentar.
+    mostrarError('No pudimos confirmar tu sesión. Recarga la página o vuelve a iniciar sesión.');
+    return;
+  }
 
   try {
     await recargarPlanilla();

@@ -27,6 +27,7 @@ const RUTA_ORGANIZACIONES = '/api/auditoria/organizaciones';
 const LIMITE = 200; // el mismo valor por defecto del backend; se envía explícito
 
 let registros = [];
+let recibidos = 0; // eventos que devolvió el servidor, antes de ocultar los cambios de estado automáticos
 let texto = '';
 const filtros = { organizacionId: '', tipoEvento: '', desde: '', hasta: '' };
 let peticion = 0; // descarta respuestas de filtros ya cambiados
@@ -125,12 +126,18 @@ function hayFiltros() {
   return Object.values(filtros).some(Boolean);
 }
 
+/** Los cambios de estado automáticos no se muestran: el contador debe cuadrar con el límite del servidor. */
+function notaOcultos() {
+  const ocultos = recibidos - registros.length;
+  return ocultos > 0 ? ` · ${ocultos} ${ocultos === 1 ? 'cambio de estado automático oculto' : 'cambios de estado automáticos ocultos'} de ${recibidos} recibidos` : '';
+}
+
 function renderizar() {
   const lista = filtrar();
   $('bitacora-contenedor').setAttribute('aria-busy', 'false');
   $('bitacora-sub').textContent = registros.length === lista.length
-    ? `${lista.length} ${lista.length === 1 ? 'evento' : 'eventos'}${hayFiltros() ? ' con los filtros actuales' : ''}`
-    : `${lista.length} de ${registros.length} eventos`;
+    ? `${lista.length} ${lista.length === 1 ? 'evento visible' : 'eventos visibles'}${hayFiltros() ? ' con los filtros actuales' : ''}${notaOcultos()}`
+    : `${lista.length} de ${registros.length} eventos visibles${notaOcultos()}`;
   $('bitacora-limpiar').hidden = !hayFiltros();
 
   if (lista.length === 0) {
@@ -153,7 +160,7 @@ function avisarLimite(total) {
   const el = $('bitacora-limite');
   el.hidden = total < LIMITE;
   if (!el.hidden) {
-    el.textContent = `Se muestran los ${LIMITE} eventos más recientes. Puede haber más: acota por organización, tipo de evento o fechas para ver los anteriores.`;
+    el.textContent = `El servidor devolvió los ${LIMITE} eventos más recientes${recibidos > registros.length ? ` y ${recibidos - registros.length} son cambios de estado automáticos que no se muestran` : ''}. Puede haber más: acota por organización, tipo de evento o fechas para ver los anteriores.`;
   }
 }
 
@@ -207,12 +214,14 @@ async function cargar() {
     if (mia !== peticion) return;
     const primera = registros.length === 0;
     registros = preparar(data.eventos);
-    avisarLimite(Array.isArray(data.eventos) ? data.eventos.length : 0);
+    recibidos = Array.isArray(data.eventos) ? data.eventos.length : 0;
+    avisarLimite(recibidos);
     renderizar();
     if (primera) UI.escalonar($('bitacora-cuerpo').rows, 8);
   } catch (err) {
     if (mia !== peticion) return;
     registros = [];
+    recibidos = 0;
     $('bitacora-limite').hidden = true;
     $('bitacora-sub').textContent = 'No disponible';
     // 400: filtro inválido (p. ej. "desde" posterior a "hasta"): el mensaje del servidor lo explica.

@@ -276,6 +276,11 @@
     display: none !important;
   }
 
+  /* Gestión de usuarios (HU-10): solo se ofrece al administrador de la organización. */
+  body:not(.rol-admin) [data-solo-admin] {
+    display: none !important;
+  }
+
   /* ---------- Adaptación ---------- */
   @media (max-width: 1080px) {
     :root {
