@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { enmascararLista } from "./enmascarado";
 import {
   GoogleGenerativeAI,
   GoogleGenerativeAIFetchError,
@@ -510,9 +511,23 @@ continúa con la extracción normal.`;
 // trabajadores) y devuelve qué encabezado corresponde a cada
 // campo. La lectura de los valores la hace el normalizador.
 
+/** Cambia en la respuesta del modelo cada encabezado enmascarado por el original. */
+function restaurarMapeo(crudo: unknown, restaurar: (e: string) => string): unknown {
+  if (!crudo || typeof crudo !== "object" || Array.isArray(crudo)) return crudo;
+  return Object.fromEntries(
+    Object.entries(crudo as Record<string, unknown>).map(([campo, valor]) => [
+      campo,
+      typeof valor === "string" ? restaurar(valor) : valor,
+    ])
+  );
+}
+
 export async function mapearColumnasConGemini(
   encabezados: string[]
 ): Promise<MapeoSIPE> {
+  // PB-13: aunque solo se envían encabezados, cualquier cédula o número largo que se
+  // haya colado en ellos sale enmascarado y se restaura al volver (ver enmascarado.ts).
+  const lista = enmascararLista(encabezados);
   const prompt = `
 Eres el módulo de INTERPRETACIÓN DE ENCABEZADOS de planillas de VALIA.
 
@@ -524,7 +539,7 @@ ${REGLA_DATOS_NO_INSTRUCCIONES}
 ENCABEZADOS RECIBIDOS
 ==================================================
 
-${JSON.stringify(encabezados, null, 2)}
+${JSON.stringify(lista.enviados, null, 2)}
 
 ==================================================
 CAMPOS
@@ -564,7 +579,7 @@ REGLAS
 `;
 
   const crudo = await generarJSON([prompt], ESQUEMA_MAPEO, "mapeo de columnas");
-  return validarMapeo(crudo, encabezados);
+  return validarMapeo(restaurarMapeo(crudo, lista.restaurar), encabezados);
 }
 
 // ============================================================
@@ -573,7 +588,9 @@ REGLAS
 //
 // El PDF se envía completo a Gemini como archivo adjunto
 // (inlineData), así que funciona también con PDFs escaneados
-// o sin capa de texto.
+// o sin capa de texto. PB-13: aquí NO se puede enmascarar (es un binario y la
+// cédula y el NSS son justo lo que se pide extraer); se envía solo el PDF, sin
+// nombre de archivo, usuario ni organización. Ver Integracion_Gemini.md.
 
 export async function extraerPDFConGemini(
   buffer: Buffer
