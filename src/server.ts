@@ -13,12 +13,16 @@ import {
   requerirRol,
   ROLES_PLANILLAS,
   ROLES_AUDITORIA,
+  ROLES_USUARIOS,
+  listarOrganizacionesDisponibles,
+  cambiarOrganizacionActiva,
   iniciarSesion,
   obtenerSesion,
   cerrarSesion,
   leerToken,
   ponerCookie,
   borrarCookie,
+  claveIntentos,
   estaBloqueado,
   registrarFallo,
   limpiarFallos,
@@ -52,9 +56,15 @@ import {
   actualizarResultadoPlanillaApp,
 } from "./repositories/planillaAppRepository";
 import { guardarEvento, listarEventos, type DatosActor } from "./repositories/eventoRepository";
+import { planillaDeOtraOrganizacion, registrarEventoSospechoso } from "./repositories/seguridadRepository";
 import { auditoriaRouter } from "./routes/auditoria";
+import { usuariosRouter } from "./routes/usuarios";
+import { cabecerasSeguridad } from "./service/cabecerasSeguridad";
+import { iniciarMantenimiento } from "./service/mantenimiento";
 
 const app = express();
+app.disable("x-powered-by");
+app.use(cabecerasSeguridad); // PB-13: antes de todo, también en el estático y en los errores
 
 /** Quién hace la acción y desde dónde: va en todo evento de una acción de usuario. */
 function datosActor(req: express.Request): DatosActor {
@@ -63,6 +73,25 @@ function datosActor(req: express.Request): DatosActor {
     userAgent: req.get("user-agent"),
     rolSnapshot: req.sesion!.roles.join(","),
   };
+}
+
+/**
+ * 404 de planilla. Si el id existe pero en OTRA organización, la respuesta es la misma
+ * (no se revela nada) y se deja un evento sospechoso (PB-13).
+ */
+async function planillaNoEncontrada(req: express.Request, res: express.Response) {
+  const id = String(req.params.id);
+  if (await planillaDeOtraOrganizacion(id, req.sesion!.organizacionId)) {
+    await registrarEventoSospechoso({
+      tipo: "ORGANIZACION_AJENA",
+      ip: req.ip,
+      userAgent: req.get("user-agent"),
+      usuarioId: req.sesion!.usuarioId,
+      organizacionId: req.sesion!.organizacionId,
+      metadata: { origen: "planilla", planillaId: id, ruta: `${req.method} ${req.route?.path ?? req.path}` },
+    });
+  }
+  return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
 }
 
 /** Datos del actor que se guardan en el evento de borrado. */
@@ -156,15 +185,15 @@ app.post("/api/auth/login", async (req, res) => {
     if (typeof email !== "string" || typeof password !== "string" || !email || !password || email.length > 255 || password.length > 128) {
       return res.status(400).json({ exitoso: false, mensaje: "Correo y contraseña son obligatorios." });
     }
-    const clave = `${req.ip}|${email.toLowerCase()}`;
-    if (estaBloqueado(clave)) return res.status(429).json({ exitoso: false, mensaje: "Demasiados intentos." });
+    const clave = claveIntentos(req.ip ?? "", email);
+    if (await estaBloqueado(clave)) return res.status(429).json({ exitoso: false, mensaje: "Demasiados intentos." });
 
     const token = await iniciarSesion(email, password, req.ip ?? "", req.headers["user-agent"] ?? "");
     if (!token) {
-      registrarFallo(clave);
+      await registrarFallo(clave, { ip: req.ip, userAgent: req.get("user-agent") });
       return res.status(401).json({ exitoso: false, mensaje: "Correo o contraseña incorrectos." });
     }
-    limpiarFallos(clave);
+    await limpiarFallos(clave);
     ponerCookie(res, token);
     const s = await obtenerSesion(token);
     res.json({ exitoso: true, usuario: s && { nombre: s.nombre, email: s.email, organizacion: s.organizacion, roles: s.roles } });
@@ -182,10 +211,53 @@ app.post("/api/auth/logout", async (req, res) => {
   res.json({ exitoso: true });
 });
 
-app.get("/api/auth/me", autenticar, (req, res) => {
-  const s = req.sesion!;
-  res.json({ exitoso: true, usuario: { nombre: s.nombre, email: s.email, organizacion: s.organizacion, roles: s.roles } });
+app.get("/api/auth/me", autenticar, async (req, res) => {
+  try {
+    const s = req.sesion!;
+    res.json({
+      exitoso: true,
+      usuario: { nombre: s.nombre, email: s.email, organizacion: s.organizacion, roles: s.roles },
+      organizacionActiva: { id: s.organizacionId, nombre: s.organizacion },
+      organizacionesDisponibles: await listarOrganizacionesDisponibles(s.usuarioId),
+    });
+  } catch (error) {
+    res.status(500).json({ exitoso: false, mensaje: "Error interno." });
+  }
 });
+
+// PB-17: la organización activa vive en la sesión. Solo se acepta una donde el usuario
+// está activo; una ajena responde 403 y no cambia nada.
+app.post("/api/auth/organizacion-activa", autenticar, async (req, res) => {
+  try {
+    const id = req.body?.organizacionId;
+    if (typeof id !== "string" || !esUuid(id)) {
+      return res.status(400).json({ exitoso: false, mensaje: "organizacionId no es válido." });
+    }
+    const ok = await cambiarOrganizacionActiva(leerToken(req)!, req.sesion!.usuarioId, id);
+    if (!ok) {
+      await registrarEventoSospechoso({
+        tipo: "ORGANIZACION_AJENA",
+        ip: req.ip,
+        userAgent: req.get("user-agent"),
+        usuarioId: req.sesion!.usuarioId,
+        organizacionId: req.sesion!.organizacionId,
+        metadata: { origen: "organizacion-activa", organizacionSolicitada: id },
+      });
+      return res.status(403).json({ exitoso: false, mensaje: "No perteneces a esa organización." });
+    }
+    const s = await obtenerSesion(leerToken(req)!);
+    res.json({
+      exitoso: true,
+      usuario: s && { nombre: s.nombre, email: s.email, organizacion: s.organizacion, roles: s.roles },
+      organizacionActiva: s && { id: s.organizacionId, nombre: s.organizacion },
+    });
+  } catch (error) {
+    res.status(500).json({ exitoso: false, mensaje: "Error interno." });
+  }
+});
+
+// PB-17: gestión de usuarios de la organización de la sesión (routes/usuarios.ts).
+app.use("/api/usuarios", autenticar, requerirRol(...ROLES_USUARIOS), usuariosRouter);
 
 // PB-11: consultas de solo lectura del auditor de la CSS (rutas GET en routes/auditoria.ts).
 app.use("/api/auditoria", autenticar, requerirRol(...ROLES_AUDITORIA), auditoriaRouter);
@@ -247,7 +319,7 @@ app.post("/api/planillas", (req, res) => {
         camposInferidos: estandar.camposInferidos
       };
 
-      await guardarPlanillaProcesada({
+      const guardada = await guardarPlanillaProcesada({
         idAlmacen: id,
         organizacionId: req.sesion!.organizacionId,
         usuarioOrganizacionId: req.sesion!.usuarioOrganizacionId,
@@ -261,6 +333,9 @@ app.post("/api/planillas", (req, res) => {
           : undefined,
         actor: datosActor(req),
       });
+
+      // Solo se informa el reemplazo si de verdad se hizo (una anterior ALTERADA se conserva).
+      const reemplazoDe = guardada.reemplazada && duplicadaId ? duplicadaId : null;
 
       // El evento de carga (PLANILLA_CARGADA o PLANILLA_REEMPLAZADA) ya se escribió
       // dentro de la transacción del guardado: aquí no se escribe otro.
@@ -289,7 +364,8 @@ app.post("/api/planillas", (req, res) => {
         res.setHeader("X-Anomalias", String(0));
         res.setHeader("X-Campos-Inferidos", String(estandar.camposInferidos.length));
         res.setHeader("X-Problemas-Planilla", String(problemasPlanilla.length));
-        res.setHeader("Access-Control-Expose-Headers", "Content-Disposition, X-Planilla-Id, X-Empleados, X-Advertencias, X-Anomalias, X-Campos-Inferidos, X-Problemas-Planilla");
+        if (reemplazoDe) res.setHeader("X-Planilla-Reemplazada", reemplazoDe);
+        res.setHeader("Access-Control-Expose-Headers", "Content-Disposition, X-Planilla-Id, X-Empleados, X-Advertencias, X-Anomalias, X-Campos-Inferidos, X-Problemas-Planilla, X-Planilla-Reemplazada");
 
         return res.status(200).send(bufferExcel);
       }
@@ -301,7 +377,8 @@ app.post("/api/planillas", (req, res) => {
         totalErrores: todosLosErrores.length,
         totalAnomalias: resumenCSS.totalAnomalias,
         totalCamposInferidos: estandar.camposInferidos.length,
-        problemasPlanilla
+        problemasPlanilla,
+        reemplazoDe
       });
     } catch (error) {
       return responderError(res, error);
@@ -321,7 +398,7 @@ app.get("/api/planillas", async (req, res) => {
 app.get("/api/planillas/:id/eventos", async (req, res) => {
   try {
     const planilla = await obtenerPlanillaApp(req.params.id, req.sesion!.organizacionId);
-    if (!planilla) return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
+    if (!planilla) return planillaNoEncontrada(req, res);
 
     const eventos = await listarEventos(req.params.id, req.sesion!.organizacionId);
     res.json({ exitoso: true, eventos });
@@ -333,7 +410,7 @@ app.get("/api/planillas/:id/eventos", async (req, res) => {
 app.get("/api/planillas/:id", async (req, res) => {
   try {
     const planilla = await obtenerPlanillaApp(req.params.id, req.sesion!.organizacionId);
-    if (!planilla) return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
+    if (!planilla) return planillaNoEncontrada(req, res);
     res.json({ exitoso: true, planilla });
   } catch (error) {
     res.status(500).json({ exitoso: false, mensaje: "No se pudo consultar la planilla." });
@@ -349,7 +426,7 @@ app.patch("/api/planillas/:id/empleados/:indice", express.json(), bloquearSiAlte
     if (!campo) return res.status(400).json({ exitoso: false, mensaje: "Falta el campo a actualizar." });
 
     const planilla = await obtenerPlanillaApp(id, req.sesion!.organizacionId);
-    if (!planilla) return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
+    if (!planilla) return planillaNoEncontrada(req, res);
 
     if (planilla.estado === "completada") {
       return res.status(400).json({ exitoso: false, mensaje: "Esta planilla ya fue completada y descargada. No se puede editar." });
@@ -451,7 +528,7 @@ app.post("/api/planillas/:id/marcar-corregida", bloquearSiAlterada("marcar la pl
   try {
     const id = req.params.id;
     const planilla = await obtenerPlanillaApp(id, req.sesion!.organizacionId);
-    if (!planilla) return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
+    if (!planilla) return planillaNoEncontrada(req, res);
 
     if (planilla.estado === "completada") {
       return res.status(400).json({ exitoso: false, mensaje: "La planilla ya está completada." });
@@ -507,9 +584,7 @@ app.get("/api/planillas/:id/descargar", bloquearSiAlterada("descargar la planill
     const id = req.params.id;
     const planilla = await obtenerPlanillaApp(id, req.sesion!.organizacionId);
 
-    if (!planilla) {
-      return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
-    }
+    if (!planilla) return planillaNoEncontrada(req, res);
 
     const validados = validarEmpleados(
       planilla.empleados.map((empleado, i) => ({
@@ -587,7 +662,7 @@ app.delete("/api/planillas/:id", bloquearSiAlterada("eliminar la planilla"), asy
   try {
     const id = req.params.id;
     const planilla = await obtenerPlanillaApp(id, req.sesion!.organizacionId);
-    if (!planilla) return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
+    if (!planilla) return planillaNoEncontrada(req, res);
     if (planilla.estado === "completada") return responderPlanillaCompletada(res);
 
     const r = await eliminarPlanillaPersistida(id, req.sesion!.organizacionId, {
@@ -604,7 +679,7 @@ app.delete("/api/planillas/:id", bloquearSiAlterada("eliminar la planilla"), asy
           mensaje: "No se puede eliminar la planilla: se detectó una alteración en el archivo original.",
         });
       }
-      return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
+      return planillaNoEncontrada(req, res);
     }
     res.json({ exitoso: true, mensaje: "Planilla eliminada correctamente." });
   } catch (error) {
@@ -623,3 +698,4 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
 const PORT = process.env.PORT ? Number(process.env.PORT) : 3000;
 // Se exporta para que las pruebas lo importen con PORT=0 (puerto libre) y lo cierren al terminar.
 export const servidor = app.listen(PORT,() => { console.log(`Servidor ejecutándose en http://localhost:${PORT}`); });
+iniciarMantenimiento(); // PB-13: purga de intentos y revisión de originales huérfanos, sin tumbar el servidor

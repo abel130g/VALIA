@@ -118,10 +118,11 @@ Conectado a `valia_db` con el administrador, ejecuta en este orden (es el mismo 
 | 5 | `database/007_trazabilidad.sql` | Estructuras de auditoría y eventos |
 | 6 | `database/008_seguridad_bitacora.sql` | Restringe a `valia_app` la bitácora a SELECT e INSERT |
 | 7 | `database/009_bitacora_integra.sql` | Los eventos sobreviven al borrar una planilla; el trigger rechaza UPDATE y DELETE en la bitácora (Sprint 7) |
+| 8 | `database/010_seguridad_usuarios.sql` | Organización activa en la sesión, intentos de acceso persistentes y eventos sospechosos de solo inserción (Sprint 8) |
 
 `004_queries_dev.sql` (consultas de comprobación) y `005_dev_login.sql` (restablece la credencial local) son opcionales y no se aplican en el CI.
 
-Las migraciones 008 y 009 debe ejecutarlas un administrador distinto del usuario de la aplicación. En Windows, si tu base ya existía antes de 007 y 008, `pruebas-seguridad/aplicar-permisos-sprint6.ps1` las aplica con respaldo previo.
+Las migraciones 008, 009 y 010 debe ejecutarlas un administrador distinto del usuario de la aplicación. En Windows, si tu base ya existía antes de 007 y 008, `pruebas-seguridad/aplicar-permisos-sprint6.ps1` las aplica con respaldo previo.
 
 **Si tu base es de antes del Sprint 7**, solo te falta la `009`: ejecútala con el administrador. No vuelvas a ejecutar la `007` después de la `009`, porque restauraría el borrado en cascada de los eventos. Detalle en `database/README.md` y `docs/sprint7/BACKEND-S7.md`.
 
@@ -328,13 +329,17 @@ Controles implementados:
 - Originales en almacenamiento privado, con verificación SHA-256 y bloqueo de operaciones si están alterados.
 - Bitácora con permisos restringidos para el rol de la aplicación (migración 008).
 - Mensajes de error sin detalles internos.
+- Cabeceras HTTP de seguridad escritas a mano (`src/service/cabecerasSeguridad.ts`): CSP estricta sin `unsafe-inline` ni `unsafe-eval`, `nosniff`, `Referrer-Policy`, `X-Frame-Options`/`frame-ancestors`, `Permissions-Policy` y HSTS solo en producción o con HTTPS. CSRF queda pendiente para después del Sprint Review del 19-nov.
+- Gemini recibe solo encabezados de CSV/Excel, con cédulas y números largos enmascarados (`src/service/enmascarado.ts`).
+- Limpieza segura (`npm run limpieza`, dry-run por defecto; `-- --aplicar` borra): solo originales huérfanos viejos (`ORIGINALES_HUERFANOS_DIAS`, 7) e `intentos_login` antiguos (`INTENTOS_LOGIN_DIAS`, 7); nunca originales con planilla ni la bitácora. El servidor la corre sola cada 24 h (en modo informe salvo `LIMPIEZA_APLICAR=true`; `MANTENIMIENTO=off` la apaga).
 
 Riesgos conocidos, todavía abiertos:
 
 - **Bitácora no inmutable de forma absoluta:** el `ON DELETE CASCADE` de las planillas puede borrar sus eventos al eliminar o reemplazar una planilla.
 - **Privacidad con Gemini:** el contenido de los PDF (cédulas, seguro social) se envía a un servicio externo. Usa solo datos sintéticos en desarrollo.
 - **Límite de intentos de login** guardado en memoria: se reinicia con el servidor y depende de la IP del cliente.
-- **Sin política de retención** de los archivos de `storage/originales/`.
+- **Retención parcial:** solo se limpian huérfanos e intentos de login; los originales de planillas y la bitácora se conservan sin límite (decisión pendiente del autor).
+- **PDF a Gemini sin enmascarar:** el PDF viaja completo porque la cédula y el seguro social son lo que se extrae.
 - **Verificación de integridad en cada consulta:** lee el archivo físico; vigilar el rendimiento si crece el volumen.
 - Permisos amplios de `valia_app` sobre las demás tablas (la restricción fuerte solo cubre la bitácora).
 

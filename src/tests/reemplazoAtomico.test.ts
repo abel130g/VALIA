@@ -96,8 +96,34 @@ test('PB-12 - El duplicado se busca por nombre, organización y estado', async (
     'Encuentra la pendiente sin distinguir mayúsculas');
   assert.strictEqual(await buscarPlanillaReemplazable(randomUUID(), nombre), null,
     'Otra organización no la ve');
-  assert.strictEqual(await buscarPlanillaReemplazable(orgId, `completada-${nombre}`), null,
-    `Una planilla completada (${completada.id}) no se reemplaza`);
+  assert.strictEqual(await buscarPlanillaReemplazable(orgId, `completada-${nombre}`), completada.id,
+    'Una planilla completada también es reemplazable (deuda técnica S7)');
+});
+
+test('Deuda S7 regresión - Subir de nuevo una planilla completada la reemplaza, no la duplica', async () => {
+  const nombre = `prueba-completada-${randomUUID()}.csv`;
+  const vieja = await cargar(nombre, { completada: true });
+
+  const duplicadaId = await buscarPlanillaReemplazable(orgId, nombre);
+  assert.strictEqual(duplicadaId, vieja.id);
+
+  const nueva = await cargar(nombre, {
+    completada: true,
+    reemplaza: { planillaId: duplicadaId!, datos: actor() },
+  });
+
+  assert.strictEqual(nueva.reemplazada, true, 'La carga informa que reemplazó');
+  assert.strictEqual(await existePlanilla(vieja.id), false, 'La completada anterior ya no está');
+  assert.strictEqual(existsSync(original(vieja.id)), false);
+  assert.strictEqual(await existePlanilla(nueva.id), true);
+  const n = await pool.query(
+    `SELECT count(*)::int AS n FROM valia.planillas
+      WHERE organizacion_id = $1 AND LOWER(nombre_archivo_original) = LOWER($2)`,
+    [orgId, nombre]
+  );
+  assert.strictEqual(n.rows[0].n, 1, 'Queda una sola planilla con ese nombre');
+  const ev = (await eventos(vieja.id)).find((e) => e.tipo_evento === 'PLANILLA_ELIMINADA');
+  assert.strictEqual(ev?.metadata.motivo, 'reemplazo', 'La bitácora conserva el borrado por reemplazo');
 });
 
 test('PB-12 regresión - Reemplazo atómico: la nueva sustituye a la anterior', async () => {
