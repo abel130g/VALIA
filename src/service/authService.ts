@@ -228,6 +228,35 @@ export function borrarCookie(res: Response): void {
   );
 }
 
+// Riesgo de la fase 3: cualquiera puede mandar cookies al azar y llenar eventos_sospechosos.
+// Solo se registran MAX_TOKEN_INVALIDO por IP en cada ventana (en memoria; se reinicia con
+// el servidor). Pasado el límite la petición se rechaza igual con 401, sin evento.
+export const MAX_TOKEN_INVALIDO = 5;
+export const VENTANA_TOKEN_INVALIDO_MS = 10 * 60 * 1000;
+const MAX_IPS_RASTREADAS = 5000;
+const tokenInvalidoPorIp = new Map<string, { desde: number; cuenta: number }>();
+
+/** true si todavía toca registrar un TOKEN_INVALIDO de esta IP en la ventana actual. */
+export function permitirEventoTokenInvalido(ip: string, ahora = Date.now()): boolean {
+  const e = tokenInvalidoPorIp.get(ip);
+  if (!e || ahora - e.desde >= VENTANA_TOKEN_INVALIDO_MS) {
+    if (!e && tokenInvalidoPorIp.size >= MAX_IPS_RASTREADAS) {
+      for (const [k, v] of tokenInvalidoPorIp) {
+        if (ahora - v.desde >= VENTANA_TOKEN_INVALIDO_MS) tokenInvalidoPorIp.delete(k);
+      }
+      if (tokenInvalidoPorIp.size >= MAX_IPS_RASTREADAS) return false; // saturado: no se registra
+    }
+    tokenInvalidoPorIp.set(ip, { desde: ahora, cuenta: 1 });
+    return true;
+  }
+  e.cuenta++;
+  return e.cuenta <= MAX_TOKEN_INVALIDO;
+}
+
+export function reiniciarLimiteTokenInvalido(): void {
+  tokenInvalidoPorIp.clear();
+}
+
 /**
  * Un token que llega pero no abre sesión: desconocido o revocado (p. ej. tras cerrar sesión)
  * deja un evento sospechoso. Uno solo expirado es normal y no se registra. El token no se guarda.
@@ -235,6 +264,7 @@ export function borrarCookie(res: Response): void {
 async function registrarTokenRechazado(req: Request, token: string): Promise<void> {
   const { motivo, usuarioId } = await clasificarTokenRechazado(hashToken(token));
   if (motivo !== "DESCONOCIDO" && motivo !== "REVOCADO") return;
+  if (motivo === "DESCONOCIDO" && !permitirEventoTokenInvalido(req.ip ?? "")) return;
   await registrarEventoSospechoso({
     tipo: motivo === "REVOCADO" ? "SESION_REVOCADA_REUTILIZADA" : "TOKEN_INVALIDO",
     ip: req.ip,

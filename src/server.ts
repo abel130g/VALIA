@@ -59,8 +59,12 @@ import { guardarEvento, listarEventos, type DatosActor } from "./repositories/ev
 import { planillaDeOtraOrganizacion, registrarEventoSospechoso } from "./repositories/seguridadRepository";
 import { auditoriaRouter } from "./routes/auditoria";
 import { usuariosRouter } from "./routes/usuarios";
+import { cabecerasSeguridad } from "./service/cabecerasSeguridad";
+import { iniciarMantenimiento } from "./service/mantenimiento";
 
 const app = express();
+app.disable("x-powered-by");
+app.use(cabecerasSeguridad); // PB-13: antes de todo, también en el estático y en los errores
 
 /** Quién hace la acción y desde dónde: va en todo evento de una acción de usuario. */
 function datosActor(req: express.Request): DatosActor {
@@ -689,3 +693,4 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
 const PORT = process.env.PORT ? Number(process.env.PORT) : 3000;
 // Se exporta para que las pruebas lo importen con PORT=0 (puerto libre) y lo cierren al terminar.
 export const servidor = app.listen(PORT,() => { console.log(`Servidor ejecutándose en http://localhost:${PORT}`); });
+iniciarMantenimiento(); // PB-13: purga de intentos y revisión de originales huérfanos, sin tumbar el servidor

@@ -329,13 +329,17 @@ Controles implementados:
 - Originales en almacenamiento privado, con verificación SHA-256 y bloqueo de operaciones si están alterados.
 - Bitácora con permisos restringidos para el rol de la aplicación (migración 008).
 - Mensajes de error sin detalles internos.
+- Cabeceras HTTP de seguridad escritas a mano (`src/service/cabecerasSeguridad.ts`): CSP estricta sin `unsafe-inline` ni `unsafe-eval`, `nosniff`, `Referrer-Policy`, `X-Frame-Options`/`frame-ancestors`, `Permissions-Policy` y HSTS solo en producción o con HTTPS. CSRF queda pendiente para después del Sprint Review del 19-nov.
+- Gemini recibe solo encabezados de CSV/Excel, con cédulas y números largos enmascarados (`src/service/enmascarado.ts`).
+- Limpieza segura (`npm run limpieza`, dry-run por defecto; `-- --aplicar` borra): solo originales huérfanos viejos (`ORIGINALES_HUERFANOS_DIAS`, 7) e `intentos_login` antiguos (`INTENTOS_LOGIN_DIAS`, 7); nunca originales con planilla ni la bitácora. El servidor la corre sola cada 24 h (en modo informe salvo `LIMPIEZA_APLICAR=true`; `MANTENIMIENTO=off` la apaga).
 
 Riesgos conocidos, todavía abiertos:
 
 - **Bitácora no inmutable de forma absoluta:** el `ON DELETE CASCADE` de las planillas puede borrar sus eventos al eliminar o reemplazar una planilla.
 - **Privacidad con Gemini:** el contenido de los PDF (cédulas, seguro social) se envía a un servicio externo. Usa solo datos sintéticos en desarrollo.
 - **Límite de intentos de login** guardado en memoria: se reinicia con el servidor y depende de la IP del cliente.
-- **Sin política de retención** de los archivos de `storage/originales/`.
+- **Retención parcial:** solo se limpian huérfanos e intentos de login; los originales de planillas y la bitácora se conservan sin límite (decisión pendiente del autor).
+- **PDF a Gemini sin enmascarar:** el PDF viaja completo porque la cédula y el seguro social son lo que se extrae.
 - **Verificación de integridad en cada consulta:** lee el archivo físico; vigilar el rendimiento si crece el volumen.
 - Permisos amplios de `valia_app` sobre las demás tablas (la restricción fuerte solo cubre la bitácora).
 
