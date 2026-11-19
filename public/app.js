@@ -19,6 +19,106 @@ function clearSelection() {
   $('file').value = '';
   $('selection').hidden = true;
   $('submit').disabled = true;
+  ocultarAvisoReemplazo();
+}
+
+// ============================================================
+// REEMPLAZO (PB-12)
+// El backend reemplaza una planilla de la misma organización con el mismo nombre de
+// archivo (sin distinguir mayúsculas) en estado pendiente, corregida o COMPLETADA
+// (buscarPlanillaReemplazable en planillaAppRepository.ts). Si la anterior no se
+// puede borrar (p. ej. integridad alterada), se conserva y no hay reemplazo.
+// El frontend:
+//  1. avisa ANTES de enviar, con la lista de «Mis planillas»;
+//  2. lo confirma DESPUÉS con lo que informa el servidor: `reemplazoDe` en el JSON 422 o la
+//     cabecera `X-Planilla-Reemplazada` en la descarga directa (solo vienen si el reemplazo
+//     se hizo). Solo si el campo falta (backend anterior) consulta la bitácora de la planilla
+//     nueva (PLANILLA_REEMPLAZADA) como respaldo.
+// ============================================================
+
+const ESTADOS_REEMPLAZABLES = new Set(['pendiente', 'corregida', 'completada']);
+let consultaReemplazo = 0;
+let previaDetectada = null; // planilla que el aviso previo dijo que se reemplazaría (si la hay)
+
+function ocultarAvisoReemplazo() {
+  consultaReemplazo++;
+  previaDetectada = null;
+  $('aviso-reemplazo').hidden = true;
+}
+
+function fechaLegible(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('es-PA', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+/** Planilla en revisión que esta carga reemplazaría, o null. Nunca lanza. */
+async function buscarReemplazable(nombre) {
+  try {
+    const res = await fetch(ENDPOINT, { headers: { Accept: 'application/json' } });
+    if (!res.ok) return null;
+    const datos = await res.json();
+    const lista = Array.isArray(datos && datos.planillas) ? datos.planillas : [];
+    const clave = String(nombre || '').toLowerCase();
+    const candidatas = lista
+      .filter(p => p && String(p.nombreArchivo || '').toLowerCase() === clave && ESTADOS_REEMPLAZABLES.has(p.estado))
+      .sort((a, b) => String(b.fechaCarga || '').localeCompare(String(a.fechaCarga || '')));
+    return candidatas[0] || null;
+  } catch {
+    return null;
+  }
+}
+
+async function avisarReemplazo(file) {
+  const turno = ++consultaReemplazo;
+  const previa = await buscarReemplazable(file.name);
+  if (turno !== consultaReemplazo || selected !== file) return; // el usuario ya cambió de archivo
+  if (!previa) return;
+
+  previaDetectada = previa;
+  const cuando = fechaLegible(previa.fechaCarga);
+  const completada = previa.estado === 'completada';
+  const estado = completada ? 'completada' : previa.estado === 'corregida' ? 'corregida' : 'pendiente de revisión';
+  $('aviso-reemplazo-texto').textContent =
+    `Ya tienes «${previa.nombreArchivo}» ${estado}${cuando ? ` (cargada el ${cuando})` : ''}. ` +
+    (completada
+      ? 'Esa planilla ya generó su archivo Excel SIPE. Al enviar este archivo, la planilla completada y su registro en VALIA se eliminan y esta ocupa su lugar (el Excel que ya descargaste no cambia). '
+      : 'Al enviar este archivo, la versión anterior y sus correcciones se eliminan y esta ocupa su lugar. ') +
+    'Su actividad se conserva en la bitácora. Si no quieres reemplazarla, cambia el nombre del archivo.';
+  $('aviso-reemplazo').hidden = false;
+}
+
+/**
+ * ¿La carga reemplazó a otra planilla? Respaldo para un backend que no informa `reemplazoDe`
+ * ni `X-Planilla-Reemplazada`: lo dice la bitácora de la nueva. null si no se pudo saber.
+ */
+async function confirmarReemplazo(id) {
+  if (!id) return null;
+  try {
+    const res = await fetch(`${ENDPOINT}/${encodeURIComponent(id)}/eventos`, { headers: { Accept: 'application/json' } });
+    if (!res.ok) return null;
+    const datos = await res.json();
+    const eventos = Array.isArray(datos && datos.eventos) ? datos.eventos : [];
+    return eventos.some(e => e && (e.tipo_evento || e.tipoEvento) === 'PLANILLA_REEMPLAZADA');
+  } catch {
+    return null;
+  }
+}
+
+/** `previa`: la planilla que el aviso previo anticipó, si coincide con la reemplazada (para decir su estado). */
+function avisoReemplazo(nombre, previa) {
+  const caja = document.createElement('div');
+  caja.className = 'aviso resultado-aviso aviso-reemplazo';
+  caja.setAttribute('role', 'note');
+  const cuerpo = document.createElement('div');
+  const titulo = document.createElement('strong');
+  titulo.textContent = 'Esta carga reemplazó a la versión anterior';
+  const linea = document.createElement('p');
+  const estadoPrevio = previa && previa.estado === 'completada' ? ' ya completada' : previa ? ' en revisión' : '';
+  linea.textContent = `Había una planilla «${nombre}»${estadoPrevio}: se eliminó y esta ocupa su lugar. Su actividad se conserva en la bitácora.`;
+  cuerpo.append(titulo, linea);
+  caja.append(UI.nodoIcono('info'), cuerpo);
+  return caja;
 }
 
 function extension(nombre) {
@@ -49,6 +149,7 @@ function choose(files) {
   $('file-size').textContent = `${tamanoLegible(file.size)} · Listo para enviar`;
   $('selection').hidden = false;
   $('submit').disabled = false;
+  avisarReemplazo(file);
 }
 
 $('file').addEventListener('change', event => choose(Array.from(event.target.files)));
@@ -149,6 +250,9 @@ function enviar(archivo) {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', ENDPOINT);
     xhr.responseType = 'blob';
+    // Mismo token CSRF que usa el resto de la API (api.js). Sin token (backend actual) no se envía nada.
+    const tokenCsrf = window.ValiaApi && window.ValiaApi.obtenerToken();
+    if (tokenCsrf) xhr.setRequestHeader(window.ValiaApi.CABECERA, tokenCsrf);
     xhr.timeout = TIEMPO_MAXIMO_MS;
 
     xhr.upload.addEventListener('progress', e => { if (e.lengthComputable) avanceSubida(e.loaded / e.total); });
@@ -253,7 +357,7 @@ function pintarResultado({ tipo, titulo, texto, dato, acciones, avisoExtra }) {
     caja.appendChild(d);
   }
 
-  if (avisoExtra) caja.appendChild(avisoExtra);
+  for (const aviso of [].concat(avisoExtra || [])) if (aviso) caja.appendChild(aviso);
 
   const fila = document.createElement('div');
   fila.className = 'resultado-acciones';
@@ -297,13 +401,21 @@ $('upload-form').addEventListener('submit', async event => {
   etapaSubida();
 
   const archivo = selected;
+  const previa = previaDetectada; // clearSelection() la limpia al terminar
 
   try {
     const xhr = await enviar(archivo);
     detenerRotacion();
 
     if (xhr.status === 401) { window.ValiaAuth.sesionExpirada(); return; }
-    if (xhr.status === 403) window.ValiaAuth.avisoSinPermiso();
+    if (xhr.status === 403) {
+      const datos403 = await leerJSON(xhr);
+      if (datos403 && datos403.codigo === 'CSRF_INVALIDO') {
+        await window.ValiaApi.renovarToken();
+        throw new Error('La protección de tu sesión se renovó. Envía la planilla de nuevo.');
+      }
+      window.ValiaAuth.avisoSinPermiso(window.ValiaApi.mensajeDe(datos403, undefined));
+    }
 
     // ---------------------------------------------
     // PLANILLA CON ERRORES → revisión
@@ -324,7 +436,13 @@ $('upload-form').addEventListener('submit', async event => {
         ir.textContent = 'Ir a la revisión';
         ir.addEventListener('click', () => irARevision(data.id, archivo.name));
 
-        const avisoExtra = avisoProblemas(data.problemasPlanilla);
+        // El servidor informa `reemplazoDe` (id o null). Solo si el campo no viene se consulta la bitácora.
+        const informado = Object.prototype.hasOwnProperty.call(data, 'reemplazoDe');
+        const reemplazo = informado ? !!data.reemplazoDe : await confirmarReemplazo(data.id);
+        const avisoExtra = [
+          reemplazo ? avisoReemplazo(archivo.name, previa && (!data.reemplazoDe || previa.id === data.reemplazoDe) ? previa : null) : null,
+          avisoProblemas(data.problemasPlanilla)
+        ].filter(Boolean);
         pintarResultado({
           tipo: 'revisar',
           titulo: 'Planilla recibida',
@@ -336,7 +454,7 @@ $('upload-form').addEventListener('submit', async event => {
         clearSelection();
 
         // Con avisos de planilla se da más tiempo para leerlos (la revisión también los muestra).
-        setTimeout(() => irARevision(data.id, archivo.name), avisoExtra ? 4500 : 1800);
+        setTimeout(() => irARevision(data.id, archivo.name), avisoExtra.length ? 4500 + (avisoExtra.length - 1) * 2000 : 1800);
         return;
       }
 
@@ -359,6 +477,10 @@ $('upload-form').addEventListener('submit', async event => {
     descargarBlob(xhr.response, filename);
 
     const planillaId = xhr.getResponseHeader('X-Planilla-Id') || '';
+    // Cabecera X-Planilla-Reemplazada (solo si el reemplazo se hizo). Sin ella no hay forma de distinguir
+    // «no hubo» de «backend anterior»: solo si el aviso previo anticipó una planilla se consulta la bitácora.
+    const idReemplazada = xhr.getResponseHeader('X-Planilla-Reemplazada');
+    const reemplazo = idReemplazada ? true : (previa ? await confirmarReemplazo(planillaId) : false);
     const acciones = [];
     if (planillaId) acciones.push(enlace('Ver la planilla', `revision.html?id=${encodeURIComponent(planillaId)}`, 'primary'));
     else acciones.push(enlace('Ir a mis planillas', 'dashboard.html', 'primary'));
@@ -370,7 +492,10 @@ $('upload-form').addEventListener('submit', async event => {
       texto: `Descarga iniciada. Quedó registrada en «Mis planillas»${planillaId ? ` (ID ${planillaId.slice(0, 8)}…)` : ''}.`,
       dato: filename,
       acciones,
-      avisoExtra: avisoProblemas(null, xhr.getResponseHeader('X-Problemas-Planilla'))
+      avisoExtra: [
+        reemplazo ? avisoReemplazo(archivo.name, previa && (!idReemplazada || previa.id === idReemplazada) ? previa : null) : null,
+        avisoProblemas(null, xhr.getResponseHeader('X-Problemas-Planilla'))
+      ]
     });
 
     clearSelection();

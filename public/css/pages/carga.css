@@ -401,6 +401,28 @@
     font-size: var(--t-13);
   }
 
+  /* Reemplazo de una planilla en revisión (PB-12): antes de enviar y en el resultado */
+  #aviso-reemplazo {
+    margin-top: var(--e-3);
+  }
+
+  .aviso-reemplazo .icono {
+    flex: none;
+    margin-top: 2px;
+    color: var(--acento-texto);
+  }
+
+  .aviso-reemplazo strong {
+    display: block;
+    font-weight: 600;
+    color: var(--titulo);
+  }
+
+  .aviso-reemplazo p {
+    margin: 2px 0 0;
+    font-size: var(--t-13);
+  }
+
   /* ---------- Guía lateral ---------- */
   .guia {
     padding: var(--e-2) 0 0;
@@ -457,6 +479,17 @@
     margin-top: 2px;
     color: var(--gris-600);
     font-size: var(--t-13);
+  }
+
+  /* Aviso de privacidad (PB-13): tono neutro, no de éxito */
+  .aviso-privacidad {
+    margin-top: var(--e-3);
+    background: var(--info-fondo);
+    box-shadow: inset 0 0 0 1px var(--info-borde);
+  }
+
+  .aviso-privacidad strong {
+    color: var(--info);
   }
 
   @media (max-width: 980px) {

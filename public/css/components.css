@@ -736,6 +736,65 @@
     background: var(--linea);
   }
 
+  /* Organización activa (HU-10) */
+  .user-dropdown-heading .user-dropdown-org {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: var(--texto-2);
+  }
+
+  .user-dropdown-org .icono {
+    flex: none;
+  }
+
+  .user-dropdown-org span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .user-dropdown-rotulo {
+    display: block;
+    padding: var(--e-2) var(--e-3) var(--e-1);
+    color: var(--texto-3);
+    font-size: var(--t-12);
+    font-weight: 500;
+  }
+
+  /* Los nombres de organización son largos: se ajustan en varias líneas en lugar de cortarse. */
+  .user-dropdown-org-opcion {
+    height: auto;
+    padding-top: var(--e-2);
+    padding-bottom: var(--e-2);
+    line-height: 1.3;
+  }
+
+  .user-dropdown-org-opcion span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .user-dropdown-org-opcion .icono {
+    flex: none;
+  }
+
+  .user-dropdown-org-opcion[aria-checked="true"] {
+    background: var(--ok-fondo);
+    color: var(--ok);
+  }
+
+  .user-dropdown-org-opcion[aria-checked="true"] .icono {
+    color: currentColor;
+  }
+
+  .user-dropdown-org-opcion:disabled {
+    opacity: 0.6;
+    cursor: progress;
+  }
+
   /* ---------- Buscador ---------- */
   .buscador {
     position: relative;
