@@ -32,6 +32,9 @@ export const ROLES_PLANILLAS = ["ELABORADOR_EMPRESA", "ADMIN_EMPRESA"];
 // No se mezcla con ROLES_PLANILLAS: el auditor no debe llegar a rutas que escriben.
 export const ROLES_AUDITORIA = ["AUDITOR_CSS"];
 
+// PB-17: gestión de usuarios de la propia organización (router /api/usuarios).
+export const ROLES_USUARIOS = ["ADMIN_EMPRESA"];
+
 const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
 
 const MAX_INTENTOS = 5;
@@ -117,7 +120,7 @@ export async function obtenerSesion(token: string): Promise<SesionUsuario | null
       WHERE s.refresh_token_hash = $1
         AND s.fecha_revocacion IS NULL
         AND s.fecha_expiracion > NOW()
-      ORDER BY uo.fecha_inicio
+      ORDER BY (uo.organizacion_id = s.organizacion_activa_id) DESC NULLS LAST, uo.fecha_inicio
       LIMIT 1`,
     [hashToken(token)]
   );
@@ -141,6 +144,43 @@ export async function obtenerSesion(token: string): Promise<SesionUsuario | null
     organizacion: f.razon_social,
     roles: roles.rows.map((x) => x.codigo),
   };
+}
+
+export interface OrganizacionDisponible {
+  id: string;
+  nombre: string;
+}
+
+/** Organizaciones donde el usuario está activo (y la organización también). */
+export async function listarOrganizacionesDisponibles(usuarioId: string): Promise<OrganizacionDisponible[]> {
+  const r = await pool.query(
+    `SELECT o.id, o.razon_social
+       FROM valia.usuario_organizacion uo
+       JOIN valia.organizaciones o ON o.id = uo.organizacion_id AND o.estado = 'ACTIVA'
+      WHERE uo.usuario_id = $1 AND uo.estado = 'ACTIVA'
+      ORDER BY uo.fecha_inicio`,
+    [usuarioId]
+  );
+  return r.rows.map((f) => ({ id: f.id, nombre: f.razon_social }));
+}
+
+/**
+ * PB-17: fija la organización activa de la sesión. Devuelve false si el usuario no
+ * pertenece (activo) a esa organización; entonces no se cambia nada.
+ */
+export async function cambiarOrganizacionActiva(
+  token: string,
+  usuarioId: string,
+  organizacionId: string
+): Promise<boolean> {
+  const disponibles = await listarOrganizacionesDisponibles(usuarioId);
+  if (!disponibles.some((o) => o.id === organizacionId)) return false;
+  const r = await pool.query(
+    `UPDATE valia.sesiones SET organizacion_activa_id = $1
+      WHERE refresh_token_hash = $2 AND fecha_revocacion IS NULL`,
+    [organizacionId, hashToken(token)]
+  );
+  return (r.rowCount ?? 0) > 0;
 }
 
 export async function cerrarSesion(token: string): Promise<void> {
