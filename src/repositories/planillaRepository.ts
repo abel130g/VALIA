@@ -215,7 +215,7 @@ export interface ResultadoGuardado {
  * en una sola transacción. Con `reemplazo`, en esa misma transacción borra la
  * planilla anterior y registra PLANILLA_REEMPLAZADA (nueva) y PLANILLA_ELIMINADA
  * (anterior): si algo falla, el ROLLBACK deja la anterior intacta.
- * Si la anterior no se puede borrar (COMPLETADA, ALTERADA o ya no existe), se
+ * Si la anterior no se puede borrar (ALTERADA o ya no existe), se
  * conserva y la nueva queda como carga normal.
  */
 export async function guardarPlanillaCompleta(
@@ -233,7 +233,7 @@ export async function guardarPlanillaCompleta(
     // La anterior se bloquea antes de insertar la nueva: si otra petición la
     // está reemplazando a la vez, esta espera a que termine y luego ya no la encuentra.
     const anterior = reemplazo
-      ? await bloquearParaEliminar(client, reemplazo.planillaId, p.organizacionId)
+      ? await bloquearParaEliminar(client, reemplazo.planillaId, p.organizacionId, true)
       : undefined;
 
     const ins = await client.query(
@@ -429,12 +429,16 @@ interface FilaBloqueada {
 /**
  * Bloquea la planilla (SELECT … FOR UPDATE) dentro de la transacción de `client`
  * y dice si se puede borrar. No hace BEGIN, COMMIT ni ROLLBACK: eso es de quien llama.
- * Nunca deja borrar una planilla COMPLETADA ni una con integridad ALTERADA.
+ * Nunca deja borrar una planilla con integridad ALTERADA (es evidencia).
+ * Una COMPLETADA solo se borra si `permitirCompletada` es true: lo usa el
+ * reemplazo por carga (misma planilla subida de nuevo); el borrado manual
+ * desde la API sigue rechazándola.
  */
 async function bloquearParaEliminar(
   client: PoolClient,
   id: string,
-  organizacionId: string
+  organizacionId: string,
+  permitirCompletada = false
 ): Promise<{ fila: FilaBloqueada } | { motivo: MotivoNoEliminada }> {
   // FOR UPDATE bloquea la fila hasta el COMMIT: nadie puede cambiar su
   // estado entre la comprobación y el DELETE.
@@ -450,7 +454,7 @@ async function bloquearParaEliminar(
   );
   const fila: FilaBloqueada | undefined = r.rows[0];
   if (!fila) return { motivo: "NO_ENCONTRADA" };
-  if (fila.estado === "COMPLETADA") return { motivo: "COMPLETADA" };
+  if (fila.estado === "COMPLETADA" && !permitirCompletada) return { motivo: "COMPLETADA" };
   if (fila.estado_integridad === "ALTERADA") return { motivo: "ALTERADA" };
   return { fila };
 }
