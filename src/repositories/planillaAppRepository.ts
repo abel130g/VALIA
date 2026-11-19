@@ -126,9 +126,10 @@ export async function listarPlanillasApp(organizacionId: string) {
 
 /**
  * Planilla que una carga nueva reemplaza: mismo nombre de archivo (sin
- * distinguir mayúsculas), misma organización y aún no completada.
- * Los códigos son los que la app muestra como "pendiente" (RECIBIDA, PENDIENTE)
- * o "corregida" (CORREGIDA); ver estadoAplicacion. Si hay varias, la más reciente.
+ * distinguir mayúsculas) y misma organización, en cualquier estado salvo
+ * rechazada. Incluye COMPLETADA: subir de nuevo el mismo archivo lo reemplaza
+ * (deuda técnica del S7: antes quedaba duplicado). Una ALTERADA se encuentra
+ * pero no se borra (ver bloquearParaEliminar). Si hay varias, la más reciente.
  * Consulta propia: listarPlanillasApp reverificaba la huella de todas las planillas.
  */
 export async function buscarPlanillaReemplazable(
@@ -141,7 +142,7 @@ export async function buscarPlanillaReemplazable(
        JOIN valia.estados_planilla e ON e.id = p.estado_id
       WHERE p.organizacion_id = $1
         AND LOWER(p.nombre_archivo_original) = LOWER($2)
-        AND e.codigo IN ('RECIBIDA', 'PENDIENTE', 'CORREGIDA')
+        AND e.codigo IN ('RECIBIDA', 'PENDIENTE', 'CORREGIDA', 'COMPLETADA')
       ORDER BY p.fecha_carga DESC
       LIMIT 1`,
     [organizacionId, nombreArchivo]
