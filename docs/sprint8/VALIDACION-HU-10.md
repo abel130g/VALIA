@@ -2,61 +2,69 @@
 
 > Para el PO. HU-10: *"Como administrador de la organización, quiero crear usuarios de mi organización, asignarles roles y elegir con qué organización trabajo cuando pertenezco a varias, para controlar quién usa VALIA y qué puede hacer cada persona."*
 >
-> Estado: el frontend está listo contra la propuesta `CONTRATO-API-FRONTEND-S8.md`. El backend del Sprint 8 **aún no existe**: los criterios marcados "Backend" solo se pueden validar de verdad cuando Backend publique su API. Mientras tanto se prueban con el servidor simulado.
+> Estado (2026-11-19): el frontend está adaptado al **backend real** del Sprint 8 (`CONTRATO-API-FRONTEND-S8.md` describe su contrato) y se **probó contra él** (`http://localhost:3999`, PostgreSQL local). Los puntos que dependen de decisiones o rutas que el backend no tiene están en "Pendiente".
 
-Leyenda: **FE** = lo cubre el frontend (solo presentación y comodidad); **BE** = depende del backend (el que manda); **FE+BE** = ambos.
+Leyenda: **FE** = frontend (presentación y comodidad); **BE** = backend (el que manda).
 
-## Cuentas de demostración (servidor simulado)
+## Cómo probar contra el backend real
 
-Arranque: `node VALIA-preview/mock-server.cjs <ruta a VALIA/public> 4174`. Clave de todas: `Valia-Demo-2026`.
+1. Backend: `VALIA-preview/real.cmd` (PostgreSQL local en 5544 + `http://localhost:3999`), con las migraciones 001–010.
+2. El repo **no** trae un administrador ni a nadie en dos organizaciones. Para la prueba se creó **solo en la base local** (no va al repo) un script al estilo de `pruebas-seguridad/seed-auditor.sql`:
+   - `admin@tecnologiaistmena.test` / `Valia123!` → `ADMIN_EMPRESA` en *Tecnología Istmeña, S.A.* y en *Otra Empresa, S.A.* (permite probar el selector).
+   - `rol.superior@tecnologiaistmena.test`: elaborador + `AUDITOR_CSS` en Tecnología Istmeña (para `ROL_SUPERIOR`).
+   - `bloqueado.global@tecnologiaistmena.test`: `usuarios.estado = INACTIVO`, membresía `INACTIVA` (para `USUARIO_BLOQUEADO`).
+   - Más los usuarios que crean las pruebas (`fe.s8.*`, `luz.ramos@…`). Existentes del repo: `carlos@tecnologiaistmena.com` (elaborador), `ana@otraempresa.com`, `auditor@css-pruebas.test`; clave `Valia123!`.
+3. Iniciar sesión en `http://localhost:3999/login.html`.
+
+## Cuentas del servidor simulado
+
+Arranque: `node VALIA-preview/mock-server.cjs <ruta a VALIA/public> 4174`. Clave de todas: `Valia-Demo-2026`. Imita el contrato real (incluida la CSP).
 
 | Cuenta | Para probar |
 |---|---|
 | `admin@demo.test` | Administrador en **dos organizaciones** (selector, gestión de usuarios) |
-| `elbis.vallejos@istmena.test` | Administrador y elaborador de una organización |
+| `elbis.vallejos@istmena.test` | Administrador y elaborador (único administrador de su organización si se demote a `admin@demo.test`) |
 | `elaborador@demo.test` | Sin permisos de administración (403) |
-| `inactivo@demo.test` | Usuario desactivado (login 403) |
-| `sinorg@demo.test` | Sin organización activa (login 403) |
+| `inactivo@demo.test`, `sinorg@demo.test` | Login **401 genérico** (como el real: no se distingue) |
 | `auditor@css.test` | Auditor (no ve "Usuarios") |
-| cualquier correo con clave `mal` | Fallos de login; al 6.º intento, bloqueo (60 s en el simulado, 15 min en el real) |
+| cualquier correo con clave `mal` | Fallos de login; al 6.º intento, `429 "Demasiados intentos."` (15 min; `VALIA_BLOQUEO_SEG` lo acorta) |
 
 ## Criterios
 
-| # | Criterio de HU-10 | Cubre | Cómo se prueba | Estado |
-|---|---|---|---|---|
-| 1 | Un administrador solo gestiona usuarios de las organizaciones donde tiene permisos administrativos | FE+BE | Simulado: con `admin@demo.test` cambia de organización y comprueba que la lista de usuarios cambia (al arrancar: organización A, 5 personas; B, 2). El frontend no envía ningún id de organización (revisar pestaña Red). **BE:** que `/api/organizacion/*` filtre por la organización de la sesión y devuelva 404 para ids ajenos. | FE listo · BE pendiente |
-| 2 | Puede **crear** usuarios | FE+BE | `usuarios.html` → "Nuevo usuario": validación (correo, nombres, clave ≥ 10 con letra y número, al menos un rol), crea y aparece en la lista. Errores del servidor (correo repetido, datos inválidos) se ven bajo el campo. | FE listo · BE pendiente |
-| 3 | Puede **desactivar** usuarios (y reactivarlos) | FE+BE | Botón "Desactivar" con confirmación que explica que se cierran sus sesiones; "Reactivar" con confirmación. | FE listo · BE pendiente |
-| 4 | Puede **asignar los roles disponibles** | FE+BE | "Roles" en cada fila: solo se ofrecen los `asignable`. | FE listo · BE pendiente |
-| 5 | Sin otorgarse privilegios superiores a los suyos | BE (FE muestra el error) | Solo se ofrecen roles `asignable`. Prueba de servidor: asignar un rol de CSS devuelve `403 PRIVILEGIO_SUPERIOR` y el diálogo muestra el mensaje (el simulado lo implementa; se prueba con una llamada directa porque la interfaz no lo ofrece). | FE listo · BE pendiente |
-| 6 | Sin dejar a la organización sin un administrador activo | FE+BE | La interfaz bloquea desactivarse a uno mismo, quitarse el rol de administrador y tocar al único administrador activo. Si el servidor responde `409 ULTIMO_ADMINISTRADOR` (lista desactualizada, dos pestañas) el mensaje se ve en el diálogo/aviso. **BE:** debe aplicar la regla aunque el cliente la omita. | FE listo · BE pendiente |
-| 7 | Un usuario sin permisos administrativos recibe **403** | FE+BE | `elaborador@demo.test` no ve "Usuarios" en el menú; al abrir `usuarios.html` ve "No tienes permiso para gestionar usuarios" (sin llamar a la API). **BE:** `403 SIN_PERMISO` en todas las rutas; el frontend lo muestra si llega. | FE listo · BE pendiente |
-| 8 | Quien tiene varias organizaciones **elige la activa** | FE+BE | Menú de usuario → "Organización activa" (solo con más de una). Al cambiar se recarga y el encabezado muestra la nueva. Con una sola organización no aparece. | FE listo · BE pendiente (ruta y migración de sesión) |
-| 9 | Las consultas usan la organización activa **de la sesión**, no un id del frontend | BE (FE cumple su parte) | El frontend no envía `organizacionId` en consultas. **BE:** `obtenerSesion` debe devolver la organización activa guardada, no la primera membresía. Prueba: cambiar de organización y comprobar que `/api/planillas` lista otras planillas. | FE listo · BE pendiente |
-| 10 | Desactivar impide **nuevos inicios de sesión** y **revoca sus sesiones** | BE (FE informa) | Login de `inactivo@demo.test` → mensaje "Tu usuario está desactivado…". Sesiones: tras desactivar, la persona recibe 401 en su siguiente acción. **BE:** `usuarios/usuario_organizacion` inactivos no inician sesión y se revocan `sesiones`. | FE listo · BE pendiente |
-| 11 | Los cambios de roles y operaciones administrativas **quedan en la bitácora** | BE | El frontend **no** muestra bitácora administrativa este sprint (no hay ruta). **BE:** decidir tabla/evento (ver contrato §6, punto 2). | BE pendiente · sin pantalla |
+| # | Criterio de HU-10 | Estado | Cómo se probó (backend real) |
+|---|---|---|---|
+| 1 | Solo gestiona usuarios de las organizaciones donde es administrador | **Cumple** | `/api/usuarios` filtra por la organización de la sesión: en Tecnología Istmeña lista 5–6 personas, en Otra Empresa 2 (`admin@…` y `ana@…`). El frontend no envía ningún id de organización. Desactivar a alguien de otra organización → `404 USUARIO_NO_ENCONTRADO` (+ evento `ORGANIZACION_AJENA`). |
+| 2 | Puede **crear** usuarios | **Cumple** | UI: crea "Luz Ramos" y aparece en la lista; `POST` por API → `201 { usuarioId }`. Correo repetido (también con mayúsculas) → `409 EMAIL_EXISTENTE` bajo el campo; contraseña corta → validación del cliente y `400` del servidor. |
+| 3 | Puede **desactivar** (y reactivar) | **Cumple** | UI y API. Tras desactivar: la sesión abierta del usuario recibe `401`, un login nuevo da `401` y la lista muestra "Desactivado"; tras reactivar vuelve a iniciar sesión. Reactivar a alguien inactivo en todo el sistema → `409 USUARIO_BLOQUEADO` (aviso visible). |
+| 4 | Puede **asignar los roles disponibles** | **Cumple** | UI: dar y quitar `ADMIN_EMPRESA`. `rolesAsignables` = `ELABORADOR_EMPRESA`, `ADMIN_EMPRESA`; solo esos se ofrecen. |
+| 5 | Sin otorgarse privilegios superiores | **Cumple (BE)** | `PUT roles ["AUDITOR_CSS"]` y `POST` con ese rol → `403 ROL_NO_ASIGNABLE`; rol inexistente → `400 ROL_INVALIDO`; gestionar a quien tiene un rol de la CSS → `403 ROL_SUPERIOR` (la interfaz deshabilita esas acciones en su fila). |
+| 6 | Sin dejar a la organización sin administrador activo | **Cumple (BE)** | El único administrador intentando quitarse el rol o desactivarse → `409 ULTIMO_ADMINISTRADOR` (mensaje visible). La interfaz además lo impide. **Ojo:** el backend sí deja a un administrador desactivarse o quitarse el rol a sí mismo si hay otro. |
+| 7 | Sin permisos administrativos → **403** | **Cumple** | `carlos@…` (elaborador) y el auditor reciben `403 "No tienes permiso para esta acción."` en `/api/usuarios`; en `usuarios.html` el elaborador ve "No tienes permiso para gestionar usuarios" (sin llamar a la API) y no ve el enlace. |
+| 8 | Con varias organizaciones, **elige la activa** | **Cumple** | Menú de usuario → "Organización activa" con los nombres reales (solo con más de una). Al cambiar: recarga, el encabezado y el aviso muestran "Otra Empresa, S.A." y las pantallas pasan a sus datos. `organizacion-activa` ajena → `403`, no UUID → `400`. |
+| 9 | Las consultas usan la organización activa **de la sesión** | **Cumple** | Tras cambiar a Otra Empresa, `/api/planillas` pasa de 9 a 0 planillas y `/api/usuarios` lista otras personas. |
+| 10 | Desactivar impide nuevos logins y revoca sesiones | **Cumple (BE)** | Ver criterio 3. El backend revoca **todas** las sesiones del usuario (también de otras organizaciones): a confirmar. |
+| 11 | Los cambios administrativos **quedan en la bitácora** | **Pendiente** | El backend los registra en `eventos_sospechosos` (`USUARIO_CREADO`, `ROLES_CAMBIADOS`…), pero **no hay ruta de consulta**: el frontend no muestra nada. |
 
-## Mensajes del Sprint 8 (frontend, PB-17)
+## Mensajes y PB-13 (frontend)
 
-| Situación | Resultado esperado | Cubre |
+| Situación | Resultado (real) | Estado |
 |---|---|---|
-| 5 fallos de login seguidos con el mismo correo | Al 6.º intento: "Acceso bloqueado temporalmente" con cuenta regresiva y botón deshabilitado (simulado). Con el backend actual (sin tiempo): "Espera unos minutos (hasta 15)". | FE (+BE para `reintentarEnSegundos`) |
-| Usuario desactivado / sin organización | Mensaje propio por código 403 | FE+BE |
-| 403 en cualquier acción | Aviso con el mensaje del servidor | FE |
-| Carga de planilla | Aviso de privacidad (Gemini) visible en la columna lateral | FE · texto provisional hasta el documento de Seguridad |
+| 5 fallos de login con el mismo correo (existente o no) | 6.º intento: `429 "Demasiados intentos."` → aviso "Acceso bloqueado temporalmente… Espera unos minutos (hasta 15)", **sin cuenta regresiva** (no hay `Retry-After` ni `reintentarEnSegundos`) | Parcial: pendiente BE |
+| Usuario desactivado / sin organización | `401` genérico: mismo aviso que una clave errónea | Así lo decide el BE |
+| 403 en cualquier acción | Aviso con el mensaje del servidor | Cumple |
+| Carga con el mismo nombre que otra planilla (pendiente, corregida **o completada**) | Aviso previo (para una completada dice que ya generó su Excel SIPE) y aviso posterior con `reemplazoDe` (422) / `X-Planilla-Reemplazada` (descarga) | Cumple. Probado: CSV con problemas dos veces (422) y CSV limpio dos veces (descarga). |
+| Aviso de privacidad (Gemini) en la carga | Visible en la columna lateral | Texto provisional hasta el documento de Seguridad |
+| CSRF | **No existe** en el backend; el cliente es tolerante | Pendiente BE |
+| CSP estricta | Todas las páginas (login, index, dashboard, revision, bitacora, profile, usuarios, 404) con empresa, administrador y auditor: **0 violaciones de CSP** en consola | Cumple |
 
 ## Fuera de alcance (no se valida)
 
-Recuperación de contraseña por correo, permisos personalizables, crear organizaciones, invitaciones externas.
+Recuperación de contraseña por correo, cambio forzado de la contraseña inicial, permisos personalizables, crear organizaciones, invitaciones externas.
 
 ## Pendiente de decisión
 
-Ver `CONTRATO-API-FRONTEND-S8.md` §6. Las que más afectan a este documento: **clave temporal** (¿cambio obligatorio en el primer inicio?), **bitácora administrativa** y **organización activa en `sesiones`**.
-
-## Apéndice · Verificado contra el backend real (hoy)
-
-Con `http://localhost:3999`: todo lo del Sprint 7 funciona igual; sin selector de organización; sin enlace "Usuarios" para `carlos@tecnologiaistmena.com` (solo elaborador) ni para el auditor; `usuarios.html` muestra "No tienes permiso" al elaborador y, si se simula un administrador, "La gestión de usuarios estará disponible cuando Backend publique su API" (las rutas responden 404); 429 tras 5 fallos con el mensaje "Espera unos minutos".
+Ver `CONTRATO-API-FRONTEND-S8.md` §7 (CSRF, `Retry-After`, catálogo de roles, consulta de eventos sospechosos/bitácora administrativa, contraseña inicial, truncado de bcrypt a 72 bytes, alcance de la revocación de sesiones, 404 de rutas desconocidas).
 
 ## Apéndice · Carrera de sesión en `revision.html` (deuda del Sprint 7)
 
-Se revisó cómo las páginas esperan `ValiaAuth.listo`. Causa probable corregida: si `crearMenuUsuario` (u otro paso de `auth.js` posterior a `/me`) lanzaba una excepción, el bloque `catch` resolvía `listo` con `null` y `revision.js` hacía `return` dejando la pantalla vacía y sin mensaje. Ahora cada paso de preparación de la interfaz está aislado (un fallo en el menú no bloquea las páginas) y `revision.js` muestra "No pudimos confirmar tu sesión…" si `listo` es `null`. **No se logró reproducir** la página vacía como auditor contra el backend real (cuatro intentos de login + navegación directa a `revision.html?id=…`); si el navegar antes de que termine el login responde 401 se llega a `login.html?motivo=sesion-expirada`, que es lo esperado.
+Se revisó cómo las páginas esperan `ValiaAuth.listo`. Causa probable corregida: si `crearMenuUsuario` (u otro paso de `auth.js` posterior a `/me`) lanzaba una excepción, el bloque `catch` resolvía `listo` con `null` y `revision.js` hacía `return` dejando la pantalla vacía y sin mensaje. Ahora cada paso de preparación de la interfaz está aislado y `revision.js` muestra "No pudimos confirmar tu sesión…" si `listo` es `null`. **No se logró reproducir** la página vacía como auditor contra el backend real; en esta ronda `revision.html?id=…` abrió sin problemas como auditor y como empresa.

@@ -6,6 +6,7 @@
  *  - FE-S8-10..11: aviso de privacidad y reglas CSP de las páginas nuevas
  *  - FE-S8-12..13: arreglos de deuda del Sprint 7 (período, contador de la bitácora, sesión)
  *  - FE-S8-14: aviso de reemplazo en la carga (PB-12)
+ *  - FE-S8-15: sin estilos en línea ni data: (CSP estricta del backend)
  *
  * No requieren PostgreSQL: son comprobaciones estáticas sobre `public/` y lógica pura.
  */
@@ -83,35 +84,43 @@ test("FE-S8-05 el login distingue 401 (con intentos restantes), 403 inactivo/sin
 
 // ------------------------------------------------------------------ gestión de usuarios (HU-10)
 
-test("FE-S8-06 usuarios.js usa solo las rutas propuestas y nunca envía un id de organización", () => {
+test("FE-S8-06 usuarios.js usa las rutas REALES (/api/usuarios) y nunca envía un id de organización", () => {
   const js = leer("usuarios.js");
-  assert.match(js, /\/api\/organizacion\/usuarios/);
-  assert.match(js, /\/api\/organizacion\/roles/);
+  assert.match(js, /RUTA_USUARIOS = '\/api\/usuarios'/);
+  assert.ok(!/\/api\/organizacion\//.test(js.replace(/\/\*[\s\S]*?\*\//, "")), "las rutas /api/organizacion/* de la propuesta ya no existen");
   assert.match(js, /\/roles`/);
   assert.match(js, /activar/);
+  assert.match(js, /usuarioId/, "el identificador real es usuarioId");
+  assert.match(js, /rolesAsignables/, "los roles asignables los dice el servidor");
   assert.ok(!/organizacionId/.test(js), "la organización activa vive en la sesión del servidor");
   assert.ok(!/innerHTML|insertAdjacentHTML|document\.write/.test(js), "texto del servidor solo con textContent");
   // Errores que explica el servidor.
   assert.match(js, /ULTIMO_ADMINISTRADOR|mensaje/);
   assert.match(js, /EMAIL_EXISTENTE/);
   assert.match(js, /sinAviso403/);
-  // API inexistente → estado vacío acordado; 403 → estado claro.
+  // El 404 de la lista (servidor sin la ruta) → estado vacío; 403 → estado claro.
   assert.match(js, /lista\.status === 404/);
-  assert.match(leer("usuarios.html"), /estará disponible cuando Backend publique su API \(Sprint 8\)/);
+  assert.match(leer("usuarios.html"), /no está disponible en este servidor/);
   assert.match(leer("usuarios.html"), /No tienes permiso para gestionar usuarios/);
 });
 
-test("FE-S8-07 la interfaz impide lo evidente, pero valida la clave y los roles", () => {
+test("FE-S8-07 la interfaz impide lo evidente y valida la contraseña como el backend (10 a 72, sin claveTemporal)", () => {
   const js = leer("usuarios.js");
   assert.match(js, /MIN_CLAVE = 10/);
-  assert.match(js, /esUstedMismo/);
+  assert.match(js, /MAX_CLAVE = 72/);
+  assert.match(js, /password: \$\('crear-clave'\)\.value/, "el cuerpo envía `password`");
+  assert.ok(!/claveTemporal/.test(js), "el backend no tiene claveTemporal");
+  assert.match(js, /if \(cargo\) cuerpo\.cargo = cargo/, "un cargo vacío daría 400: no se envía");
+  assert.match(js, /esPropio/, "no hay esUstedMismo: se compara el correo de la sesión");
+  assert.ok(!/\.esUstedMismo/.test(js), "no se lee un campo que el backend no envía");
   assert.match(js, /unicoAdmin/);
-  assert.match(js, /asignable !== false/, "solo se ofrecen roles asignables");
+  assert.match(js, /fueraDeAlcance/, "ROL_SUPERIOR: roles que no se pueden gestionar");
   assert.match(js, /Elige al menos un rol/);
   assert.match(js, /Esta pantalla|Auth\.esAdmin/);
   const html = leer("usuarios.html");
-  assert.match(html, /type="password"[^>]*autocomplete="new-password"/);
-  assert.match(html, /Al menos 10 caracteres/);
+  assert.match(html, /type="password"[^>]*maxlength="72"[^>]*autocomplete="new-password"/);
+  assert.match(html, /Entre 10 y 72 caracteres/);
+  assert.ok(!/Una letra|Un número/.test(html), "el servidor no exige letra ni número");
 });
 
 test("FE-S8-08 el enlace Usuarios solo se ofrece al administrador", () => {
@@ -123,8 +132,12 @@ test("FE-S8-08 el enlace Usuarios solo se ofrece al administrador", () => {
   assert.match(auth, /classList\.toggle\('rol-admin', esAdmin\(usuario\) && !auditor\)/);
 });
 
-test("FE-S8-09 el selector de organización solo aparece con más de una y cambia por la ruta propuesta", () => {
+test("FE-S8-09 el selector de organización solo aparece con más de una y cambia por la ruta real", () => {
   const auth = leer("auth.js");
+  // /me real: organizacionActiva y organizacionesDisponibles fuera de `usuario`.
+  assert.match(auth, /data\.organizacionActiva/);
+  assert.match(auth, /data\.organizacionesDisponibles/);
+  assert.match(auth, /const sesion = normalizarSesion\(data\)/);
   assert.match(auth, /organizaciones\.length < 2\) return/);
   assert.match(auth, /\/api\/auth\/organizacion-activa/);
   assert.match(auth, /role', 'menuitemradio'/);
@@ -193,18 +206,33 @@ test("FE-S8-13 el contador de la bitácora cuadra con el límite y la sesión no
   assert.match(leer("revision.js"), /No pudimos confirmar tu sesión/);
 });
 
-test("FE-S8-14 la carga avisa del reemplazo antes de enviar y lo confirma con la bitácora", () => {
+test("FE-S8-14 la carga avisa del reemplazo antes de enviar y lo confirma con reemplazoDe / X-Planilla-Reemplazada", () => {
   const html = leer("index.html");
   assert.match(html, /id="aviso-reemplazo"/);
   assert.match(html, /id="aviso-reemplazo-texto"/);
   const js = leer("app.js");
-  // Misma regla que el backend (buscarPlanillaReemplazable): mismo nombre sin mayúsculas, en revisión.
-  assert.match(js, /ESTADOS_REEMPLAZABLES = new Set\(\['pendiente', 'corregida'\]\)/);
+  // Misma regla que el backend (buscarPlanillaReemplazable): mismo nombre sin mayúsculas; pendiente, corregida o COMPLETADA.
+  assert.match(js, /ESTADOS_REEMPLAZABLES = new Set\(\['pendiente', 'corregida', 'completada'\]\)/);
   assert.match(js, /toLowerCase\(\) === clave/);
-  // Después de la carga solo se afirma el reemplazo si la bitácora tiene PLANILLA_REEMPLAZADA.
+  assert.match(js, /ya generó su archivo Excel SIPE/, "una completada ya generó su Excel SIPE");
+  // Después de la carga se usa lo que informa el servidor: 422 `reemplazoDe`, descarga `X-Planilla-Reemplazada`.
+  assert.match(js, /hasOwnProperty\.call\(data, 'reemplazoDe'\)/);
+  assert.match(js, /getResponseHeader\('X-Planilla-Reemplazada'\)/);
+  // La bitácora (PLANILLA_REEMPLAZADA) queda solo como respaldo si el campo no viene.
   assert.match(js, /=== 'PLANILLA_REEMPLAZADA'/);
-  assert.match(js, /confirmarReemplazo\(data\.id\)/);
-  assert.match(js, /confirmarReemplazo\(planillaId\)/);
+  assert.match(js, /informado \? !!data\.reemplazoDe : await confirmarReemplazo\(data\.id\)/);
+  assert.match(js, /idReemplazada \? true/);
   // Texto del servidor (nombre del archivo) siempre como texto.
   assert.ok(!/innerHTML\s*=\s*`[^`]*nombreArchivo/.test(js));
+});
+
+test("FE-S8-15 ninguna página genera estilos en línea ni imágenes data: (CSP estricta del backend)", () => {
+  // cabecerasSeguridad.ts: style-src 'self' e img-src 'self'. Los estilos dinámicos solo por CSSOM (element.style.x).
+  for (const archivo of fs.readdirSync(PUBLIC).filter(f => /\.(js|html)$/.test(f))) {
+    const texto = leer(archivo);
+    assert.ok(!/\sstyle\s*=\s*["'`\\]/.test(texto) || /^\s*\/\//.test(texto), `${archivo}: atributo style en HTML`);
+    assert.ok(!/setAttribute\(\s*['"]style['"]/.test(texto), `${archivo}: setAttribute('style')`);
+    assert.ok(!/cssText|<style[\s>]/.test(texto), `${archivo}: estilos en línea`);
+    assert.ok(!/(?:src|href)\s*=\s*["']?data:/i.test(texto), `${archivo}: recurso data:`);
+  }
 });

@@ -1,6 +1,9 @@
 const $ = id => document.getElementById(id);
 
-// El backend actual bloquea 5 intentos fallidos por correo e IP durante 15 minutos (authService.ts).
+// El backend bloquea 5 intentos fallidos por correo e IP hasta que termina una ventana de 15 minutos
+// (seguridadRepository.ts, persistente en base). Su 429 solo trae `mensaje`: sin Retry-After ni
+// `reintentarEnSegundos`, así que no hay cuenta regresiva. Si algún día los envía, se usan (ver mostrarBloqueo).
+// Un usuario desactivado o sin organización recibe el mismo 401 genérico que una clave errónea.
 const BLOQUEO_MAXIMO_MIN = 15;
 const BLOQUEO_INTENTOS = 5;
 

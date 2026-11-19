@@ -103,8 +103,8 @@
       <section id="usr-no-disponible" class="tarjeta usr-panel" hidden>
         <div class="vacio">
           <div class="vacio-icono" aria-hidden="true"><svg class="icono l" aria-hidden="true" focusable="false"><use href="assets/icons.svg#usuarios"></use></svg></div>
-          <strong>La gestión de usuarios aún no está disponible</strong>
-          <p>La gestión de usuarios estará disponible cuando Backend publique su API (Sprint 8). Mientras tanto, las cuentas siguen administrándose fuera de VALIA.</p>
+          <strong>La gestión de usuarios no está disponible en este servidor</strong>
+          <p>Este servidor no ofrece todavía la gestión de usuarios (ruta /api/usuarios). Mientras tanto, las cuentas siguen administrándose fuera de VALIA.</p>
           <a class="primary" href="dashboard.html">Ir a mis planillas</a>
         </div>
       </section>
@@ -175,7 +175,7 @@
     <form id="form-crear" novalidate>
       <div class="dlg-cabecera">
         <h2 id="dlg-crear-titulo">Nuevo usuario</h2>
-        <p>La persona podrá iniciar sesión con este correo y la clave temporal que definas. Entrégale la clave por un medio seguro.</p>
+        <p>La persona podrá iniciar sesión con este correo y la contraseña inicial que definas. Entrégasela por un medio seguro: VALIA no envía correos ni te la vuelve a mostrar.</p>
       </div>
 
       <div class="dlg-cuerpo">
@@ -207,15 +207,13 @@
         </div>
 
         <div class="usr-campo">
-          <label for="crear-clave">Clave temporal</label>
+          <label for="crear-clave">Contraseña inicial</label>
           <div class="usr-clave">
-            <input id="crear-clave" name="claveTemporal" class="campo" type="password" maxlength="128" autocomplete="new-password" required aria-describedby="crear-clave-requisitos crear-clave-error" />
+            <input id="crear-clave" name="password" class="campo" type="password" maxlength="72" autocomplete="new-password" required aria-describedby="crear-clave-requisitos crear-clave-error" />
             <button id="crear-clave-ver" type="button" class="boton-texto" aria-pressed="false">Mostrar</button>
           </div>
-          <ul id="crear-clave-requisitos" class="usr-requisitos" aria-label="Requisitos de la clave">
-            <li data-requisito="largo"><span class="marca" aria-hidden="true"></span>Al menos 10 caracteres</li>
-            <li data-requisito="letra"><span class="marca" aria-hidden="true"></span>Una letra</li>
-            <li data-requisito="numero"><span class="marca" aria-hidden="true"></span>Un número</li>
+          <ul id="crear-clave-requisitos" class="usr-requisitos" aria-label="Requisitos de la contraseña">
+            <li data-requisito="largo"><span class="marca" aria-hidden="true"></span>Entre 10 y 72 caracteres</li>
           </ul>
           <p id="crear-clave-error" class="usr-error" hidden></p>
         </div>

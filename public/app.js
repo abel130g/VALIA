@@ -24,21 +24,25 @@ function clearSelection() {
 
 // ============================================================
 // REEMPLAZO (PB-12)
-// El backend reemplaza en silencio una planilla de la misma organización con el
-// mismo nombre de archivo (sin distinguir mayúsculas) que siga en revisión
-// (pendiente o corregida): buscarPlanillaReemplazable en planillaAppRepository.ts.
-// La respuesta de la carga no lo indica, así que el frontend:
+// El backend reemplaza una planilla de la misma organización con el mismo nombre de
+// archivo (sin distinguir mayúsculas) en estado pendiente, corregida o COMPLETADA
+// (buscarPlanillaReemplazable en planillaAppRepository.ts). Si la anterior no se
+// puede borrar (p. ej. integridad alterada), se conserva y no hay reemplazo.
+// El frontend:
 //  1. avisa ANTES de enviar, con la lista de «Mis planillas»;
-//  2. lo confirma DESPUÉS con la bitácora de la planilla nueva (PLANILLA_REEMPLAZADA).
-//     Si la anterior no se pudo borrar (p. ej. integridad alterada), no hay evento
-//     y no se afirma ningún reemplazo.
+//  2. lo confirma DESPUÉS con lo que informa el servidor: `reemplazoDe` en el JSON 422 o la
+//     cabecera `X-Planilla-Reemplazada` en la descarga directa (solo vienen si el reemplazo
+//     se hizo). Solo si el campo falta (backend anterior) consulta la bitácora de la planilla
+//     nueva (PLANILLA_REEMPLAZADA) como respaldo.
 // ============================================================
 
-const ESTADOS_REEMPLAZABLES = new Set(['pendiente', 'corregida']);
+const ESTADOS_REEMPLAZABLES = new Set(['pendiente', 'corregida', 'completada']);
 let consultaReemplazo = 0;
+let previaDetectada = null; // planilla que el aviso previo dijo que se reemplazaría (si la hay)
 
 function ocultarAvisoReemplazo() {
   consultaReemplazo++;
+  previaDetectada = null;
   $('aviso-reemplazo').hidden = true;
 }
 
@@ -71,16 +75,23 @@ async function avisarReemplazo(file) {
   if (turno !== consultaReemplazo || selected !== file) return; // el usuario ya cambió de archivo
   if (!previa) return;
 
+  previaDetectada = previa;
   const cuando = fechaLegible(previa.fechaCarga);
-  const estado = previa.estado === 'corregida' ? 'corregida' : 'pendiente de revisión';
+  const completada = previa.estado === 'completada';
+  const estado = completada ? 'completada' : previa.estado === 'corregida' ? 'corregida' : 'pendiente de revisión';
   $('aviso-reemplazo-texto').textContent =
     `Ya tienes «${previa.nombreArchivo}» ${estado}${cuando ? ` (cargada el ${cuando})` : ''}. ` +
-    'Al enviar este archivo, la versión anterior y sus correcciones se eliminan y esta ocupa su lugar. ' +
+    (completada
+      ? 'Esa planilla ya generó su archivo Excel SIPE. Al enviar este archivo, la planilla completada y su registro en VALIA se eliminan y esta ocupa su lugar (el Excel que ya descargaste no cambia). '
+      : 'Al enviar este archivo, la versión anterior y sus correcciones se eliminan y esta ocupa su lugar. ') +
     'Su actividad se conserva en la bitácora. Si no quieres reemplazarla, cambia el nombre del archivo.';
   $('aviso-reemplazo').hidden = false;
 }
 
-/** ¿La planilla nueva reemplazó a otra? Lo dice su bitácora. null si no se pudo saber. */
+/**
+ * ¿La carga reemplazó a otra planilla? Respaldo para un backend que no informa `reemplazoDe`
+ * ni `X-Planilla-Reemplazada`: lo dice la bitácora de la nueva. null si no se pudo saber.
+ */
 async function confirmarReemplazo(id) {
   if (!id) return null;
   try {
@@ -94,7 +105,8 @@ async function confirmarReemplazo(id) {
   }
 }
 
-function avisoReemplazo(nombre) {
+/** `previa`: la planilla que el aviso previo anticipó, si coincide con la reemplazada (para decir su estado). */
+function avisoReemplazo(nombre, previa) {
   const caja = document.createElement('div');
   caja.className = 'aviso resultado-aviso aviso-reemplazo';
   caja.setAttribute('role', 'note');
@@ -102,7 +114,8 @@ function avisoReemplazo(nombre) {
   const titulo = document.createElement('strong');
   titulo.textContent = 'Esta carga reemplazó a la versión anterior';
   const linea = document.createElement('p');
-  linea.textContent = `Había una planilla «${nombre}» en revisión: se eliminó y esta ocupa su lugar. Su actividad se conserva en la bitácora.`;
+  const estadoPrevio = previa && previa.estado === 'completada' ? ' ya completada' : previa ? ' en revisión' : '';
+  linea.textContent = `Había una planilla «${nombre}»${estadoPrevio}: se eliminó y esta ocupa su lugar. Su actividad se conserva en la bitácora.`;
   cuerpo.append(titulo, linea);
   caja.append(UI.nodoIcono('info'), cuerpo);
   return caja;
@@ -388,6 +401,7 @@ $('upload-form').addEventListener('submit', async event => {
   etapaSubida();
 
   const archivo = selected;
+  const previa = previaDetectada; // clearSelection() la limpia al terminar
 
   try {
     const xhr = await enviar(archivo);
@@ -422,9 +436,11 @@ $('upload-form').addEventListener('submit', async event => {
         ir.textContent = 'Ir a la revisión';
         ir.addEventListener('click', () => irARevision(data.id, archivo.name));
 
-        const reemplazo = await confirmarReemplazo(data.id);
+        // El servidor informa `reemplazoDe` (id o null). Solo si el campo no viene se consulta la bitácora.
+        const informado = Object.prototype.hasOwnProperty.call(data, 'reemplazoDe');
+        const reemplazo = informado ? !!data.reemplazoDe : await confirmarReemplazo(data.id);
         const avisoExtra = [
-          reemplazo ? avisoReemplazo(archivo.name) : null,
+          reemplazo ? avisoReemplazo(archivo.name, previa && (!data.reemplazoDe || previa.id === data.reemplazoDe) ? previa : null) : null,
           avisoProblemas(data.problemasPlanilla)
         ].filter(Boolean);
         pintarResultado({
@@ -461,7 +477,10 @@ $('upload-form').addEventListener('submit', async event => {
     descargarBlob(xhr.response, filename);
 
     const planillaId = xhr.getResponseHeader('X-Planilla-Id') || '';
-    const reemplazo = await confirmarReemplazo(planillaId);
+    // Cabecera X-Planilla-Reemplazada (solo si el reemplazo se hizo). Sin ella no hay forma de distinguir
+    // «no hubo» de «backend anterior»: solo si el aviso previo anticipó una planilla se consulta la bitácora.
+    const idReemplazada = xhr.getResponseHeader('X-Planilla-Reemplazada');
+    const reemplazo = idReemplazada ? true : (previa ? await confirmarReemplazo(planillaId) : false);
     const acciones = [];
     if (planillaId) acciones.push(enlace('Ver la planilla', `revision.html?id=${encodeURIComponent(planillaId)}`, 'primary'));
     else acciones.push(enlace('Ir a mis planillas', 'dashboard.html', 'primary'));
@@ -474,7 +493,7 @@ $('upload-form').addEventListener('submit', async event => {
       dato: filename,
       acciones,
       avisoExtra: [
-        reemplazo ? avisoReemplazo(archivo.name) : null,
+        reemplazo ? avisoReemplazo(archivo.name, previa && (!idReemplazada || previa.id === idReemplazada) ? previa : null) : null,
         avisoProblemas(null, xhr.getResponseHeader('X-Problemas-Planilla'))
       ]
     });

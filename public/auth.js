@@ -71,7 +71,26 @@ function esAdmin(usuario) {
   return !!u && Array.isArray(u.roles) && u.roles.includes('ADMIN_EMPRESA');
 }
 
-/** Organizaciones a las que pertenece la persona. Sin el dato (backend actual) se asume una sola. */
+/**
+ * Unifica la respuesta de /api/auth/me. El backend real entrega, fuera de `usuario`:
+ *   organizacionActiva: { id, nombre } y organizacionesDisponibles: [{ id, nombre }]
+ * (sin roles por organización: `usuario.roles` son los de la organización activa).
+ * El resto del frontend lee `organizacionId` y `organizaciones` del usuario.
+ */
+function normalizarSesion(data) {
+  const usuario = { ...data.usuario };
+  const activa = data.organizacionActiva;
+  if (activa && activa.id) {
+    usuario.organizacionId = activa.id;
+    if (activa.nombre) usuario.organizacion = activa.nombre;
+  }
+  if (Array.isArray(data.organizacionesDisponibles)) {
+    usuario.organizaciones = data.organizacionesDisponibles.filter(o => o && o.id).map(o => ({ id: o.id, nombre: o.nombre }));
+  }
+  return usuario;
+}
+
+/** Organizaciones a las que pertenece la persona. Sin el dato se asume una sola (sin selector). */
 function organizacionesDe(usuario) {
   const u = usuario || window.valiaUsuario;
   if (!u) return [];
@@ -194,7 +213,7 @@ async function cambiarOrganizacion(org, grupo) {
     const datos = await res.json().catch(() => null);
 
     if (res.status === 404 || res.status === 405) {
-      // El backend aún no publica la ruta: el selector no tiene sentido, se retira.
+      // Servidor sin la ruta (una versión anterior del backend): el selector no tiene sentido, se retira.
       grupo.parentElement?.replaceChildren();
       UI?.toast('El cambio de organización aún no está disponible.', 'info', { clave: 'org' });
       return;
@@ -347,16 +366,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     const data = await res.json();
 
     if (res.ok && data.usuario) {
-      window.valiaUsuario = data.usuario;
-      window.ValiaApi?.fijarToken(data.csrfToken || data.usuario.csrfToken);
+      const sesion = normalizarSesion(data);
+      window.valiaUsuario = sesion;
+      window.ValiaApi?.fijarToken(data.csrfToken || data.usuario.csrfToken); // el backend actual no usa CSRF: sin token no se envía nada
       // Un fallo al pintar el menú o el modo auditor NO debe dejar a las páginas esperando
       // eternamente la sesión (la promesa `listo` se resolvía a null y la página quedaba vacía).
       for (const paso of [encaminarPorRol, crearMenuUsuario, avisarCambioOrganizacion]) {
-        try { paso(data.usuario); } catch (error) { console.error('VALIA: no se pudo preparar la interfaz de sesión.', error); }
+        try { paso(sesion); } catch (error) { console.error('VALIA: no se pudo preparar la interfaz de sesión.', error); }
       }
-      resolverListo(data.usuario);
+      resolverListo(sesion);
       document.dispatchEvent(new CustomEvent('valia:user-ready', {
-        detail: data.usuario
+        detail: sesion
       }));
       return;
     }

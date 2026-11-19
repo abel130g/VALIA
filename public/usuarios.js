@@ -1,13 +1,15 @@
 /**
  * VALIA · Gestión de usuarios de la organización (Sprint 8 · HU-10)
  *
- * Rutas (propuesta de contrato, docs/sprint8/CONTRATO-API-FRONTEND-S8.md), siempre sobre la
- * organización ACTIVA de la sesión: el frontend nunca envía un id de organización.
- *   GET  /api/organizacion/usuarios          → { usuarios: [...] }
- *   GET  /api/organizacion/roles             → { roles: [{ codigo, nombre, descripcion, asignable }] }
- *   POST /api/organizacion/usuarios          → 201 { usuario }
- *   PUT  /api/organizacion/usuarios/:id/roles
- *   POST /api/organizacion/usuarios/:id/desactivar | /activar
+ * Rutas REALES del backend (src/routes/usuarios.ts; docs/sprint8/CONTRATO-API-FRONTEND-S8.md),
+ * siempre sobre la organización ACTIVA de la sesión: el frontend nunca envía un id de organización.
+ *   GET  /api/usuarios                       → { total, usuarios: [{ usuarioId, nombres, apellidos, email,
+ *                                               cargo, estado, roles, ultimoAcceso }], rolesAsignables: [codigo] }
+ *   POST /api/usuarios                       → 201 { usuarioId }   (body: nombres, apellidos, email, cargo?, roles, password)
+ *   PUT  /api/usuarios/:usuarioId/roles      → { exitoso }
+ *   POST /api/usuarios/:usuarioId/desactivar | /activar → { exitoso }   (sin usuario: se recarga la lista)
+ * No hay `esUstedMismo` (se compara el correo con el de la sesión) ni catálogo de roles
+ * (nombres y descripciones locales; la lista asignable la da `rolesAsignables`).
  *
  * La interfaz impide lo evidente (desactivarse a uno mismo, quitarse el rol de administrador,
  * dejar a la organización sin administrador activo, ofrecer roles no asignables), pero el que
@@ -22,18 +24,19 @@
   const UI = window.ValiaUI;
   const Auth = window.ValiaAuth;
 
-  const RUTA_USUARIOS = '/api/organizacion/usuarios';
-  const RUTA_ROLES = '/api/organizacion/roles';
+  const RUTA_USUARIOS = '/api/usuarios';
 
   const MIN_CLAVE = 10;
+  const MAX_CLAVE = 72; // el backend acepta de 10 a 72 caracteres (bcrypt solo usa los primeros 72 bytes)
   const ROL_ADMIN = 'ADMIN_EMPRESA';
   const ROL_POR_DEFECTO = 'ELABORADOR_EMPRESA';
 
-  // Si la ruta de roles no responde, se ofrecen los dos roles de empresa; el servidor valida igual.
-  const ROLES_RESPALDO = [
-    { codigo: 'ELABORADOR_EMPRESA', nombre: 'Elaborador de planillas', descripcion: 'Carga, revisa y corrige planillas de la organización.', asignable: true },
-    { codigo: 'ADMIN_EMPRESA', nombre: 'Administrador de empresa', descripcion: 'Gestiona los usuarios de la organización y sus roles.', asignable: true }
-  ];
+  // El backend no publica un catálogo de roles: nombre y descripción son locales.
+  // Qué roles se pueden asignar lo dice el servidor (`rolesAsignables`); si no llega, ninguno.
+  const DESCRIPCION_ROL = {
+    ELABORADOR_EMPRESA: 'Carga, revisa y corrige planillas de la organización.',
+    ADMIN_EMPRESA: 'Gestiona los usuarios de la organización y sus roles.'
+  };
 
   const MENSAJES_ESTADO = {
     403: 'No tienes permiso para esta acción.',
@@ -46,7 +49,7 @@
 
   let sesion = null;
   let usuarios = [];
-  let roles = [];
+  let asignables = []; // códigos de rol que el servidor permite asignar al administrador
   let filtro = 'todos';
   let texto = '';
   let ocupado = false;
@@ -107,13 +110,26 @@
 
   // ------------------------------------------------------------ carga
 
+  /** Roles que se ofrecen al crear o editar: los que el servidor dice que este administrador puede asignar. */
   function rolesAsignables() {
-    return roles.filter(r => r.asignable !== false);
+    return asignables.map(codigo => ({ codigo, nombre: Auth.etiquetaRol(codigo), descripcion: DESCRIPCION_ROL[codigo] || '', asignable: true }));
   }
 
   function nombreRol(codigo) {
-    const r = roles.find(x => x.codigo === codigo);
-    return (r && r.nombre) || Auth.etiquetaRol(codigo);
+    return Auth.etiquetaRol(codigo);
+  }
+
+  /** Es la propia cuenta de la sesión (el backend no marca `esUstedMismo`: se compara el correo). */
+  function esPropio(u) {
+    return !!sesion && !!sesion.email && String(u.email || '').toLowerCase() === String(sesion.email).toLowerCase();
+  }
+
+  /**
+   * El backend responde 403 ROL_SUPERIOR si el usuario tiene algún rol que este administrador no puede asignar
+   * (p. ej. un rol de la CSS): no se le puede cambiar roles ni desactivar desde aquí.
+   */
+  function fueraDeAlcance(u) {
+    return (u.roles || []).some(r => !asignables.includes(r));
   }
 
   function administradoresActivos() {
@@ -126,7 +142,7 @@
       UI.esqueletos($('usr-esqueletos'), 5, 'usr-esq');
     }
 
-    const [lista, catalogo] = await Promise.all([pedir(RUTA_USUARIOS), pedir(RUTA_ROLES)]);
+    const lista = await pedir(RUTA_USUARIOS);
     if (lista.status === 401) return;
 
     // Una API que no existe (404, a veces con HTML) no es un error del usuario: es "aún no disponible".
@@ -145,10 +161,8 @@
       return;
     }
 
-    usuarios = lista.data.usuarios;
-    roles = catalogo.ok && Array.isArray(catalogo.data && catalogo.data.roles) && catalogo.data.roles.length
-      ? catalogo.data.roles
-      : ROLES_RESPALDO;
+    usuarios = lista.data.usuarios.filter(u => u && u.usuarioId);
+    asignables = Array.isArray(lista.data.rolesAsignables) ? lista.data.rolesAsignables.filter(r => typeof r === 'string') : [];
 
     mostrar('panel');
     renderizar();
@@ -192,13 +206,15 @@
 
   function fila(u, unicoAdmin) {
     const tr = document.createElement('tr');
-    tr.dataset.id = u.id;
+    tr.dataset.id = u.usuarioId;
     if (u.estado !== 'ACTIVA') tr.classList.add('usr-inactivo');
+    const propio = esPropio(u);
+    const ajeno = fueraDeAlcance(u);
 
     const nombre = el('div', 'usr-nombre');
     const linea = el('strong', null, nombreCompleto(u));
     nombre.appendChild(linea);
-    if (u.esUstedMismo) nombre.appendChild(el('span', 'chip info', 'Tú'));
+    if (propio) nombre.appendChild(el('span', 'chip info', 'Tú'));
     const persona = el('div', 'usr-persona');
     persona.append(nombre, el('small', 'usr-correo', u.email || ''));
     if (u.cargo) persona.appendChild(el('small', 'usr-cargo', u.cargo));
@@ -210,24 +226,35 @@
     if (u.ultimoAcceso) acceso.title = UI.fechaCompleta(u.ultimoAcceso);
 
     const acciones = el('div', 'usr-acciones');
-    const editar = boton('ghost s', 'Roles', 'editar', 'roles', u.id);
+    const editar = boton('ghost s', 'Roles', 'editar', 'roles', u.usuarioId);
     editar.setAttribute('aria-label', `Editar roles de ${nombreCompleto(u)}`);
+    if (ajeno) {
+      editar.disabled = true;
+      editar.title = 'Tiene un rol que no puedes gestionar desde esta pantalla.';
+    }
     acciones.appendChild(editar);
 
     if (activo) {
-      const desactivar = boton('danger s', 'Desactivar', null, 'desactivar', u.id);
+      const desactivar = boton('danger s', 'Desactivar', null, 'desactivar', u.usuarioId);
       desactivar.setAttribute('aria-label', `Desactivar a ${nombreCompleto(u)}`);
-      if (u.esUstedMismo) {
+      if (propio) {
         desactivar.disabled = true;
         desactivar.title = 'No puedes desactivar tu propia cuenta.';
-      } else if (unicoAdmin === u.id) {
+      } else if (unicoAdmin === u.usuarioId) {
         desactivar.disabled = true;
         desactivar.title = 'Es el único administrador activo: la organización debe conservar al menos uno.';
+      } else if (ajeno) {
+        desactivar.disabled = true;
+        desactivar.title = 'Tiene un rol que no puedes gestionar desde esta pantalla.';
       }
       acciones.appendChild(desactivar);
     } else {
-      const reactivar = boton('ghost s', 'Reactivar', null, 'activar', u.id);
+      const reactivar = boton('ghost s', 'Reactivar', null, 'activar', u.usuarioId);
       reactivar.setAttribute('aria-label', `Reactivar a ${nombreCompleto(u)}`);
+      if (ajeno) {
+        reactivar.disabled = true;
+        reactivar.title = 'Tiene un rol que no puedes gestionar desde esta pantalla.';
+      }
       acciones.appendChild(reactivar);
     }
 
@@ -254,7 +281,7 @@
       : `${plural(usuarios.length, 'persona', 'personas')} · ${plural(activos, 'activa', 'activas')}`;
 
     const admins = administradoresActivos();
-    const unicoAdmin = admins.length === 1 ? admins[0].id : null;
+    const unicoAdmin = admins.length === 1 ? admins[0].usuarioId : null;
 
     $('usr-sin-resultados').hidden = lista.length > 0;
     $('usr-tabla').hidden = lista.length === 0;
@@ -279,7 +306,7 @@
       }
       : {
         titulo: `¿Desactivar a ${nombre}?`,
-        texto: 'No podrá iniciar sesión y sus sesiones abiertas se cerrarán de inmediato. Podrás reactivar su cuenta cuando quieras.',
+        texto: 'Perderá el acceso a esta organización y todas sus sesiones abiertas se cerrarán de inmediato. Podrás reactivar su cuenta cuando quieras.',
         confirmar: 'Desactivar',
         peligro: true
       });
@@ -287,19 +314,20 @@
 
     ocupado = true;
     document.querySelectorAll('#usr-cuerpo button').forEach(b => { b.disabled = true; });
-    const r = await pedir(`${RUTA_USUARIOS}/${encodeURIComponent(u.id)}/${activar ? 'activar' : 'desactivar'}`, 'POST');
+    const r = await pedir(`${RUTA_USUARIOS}/${encodeURIComponent(u.usuarioId)}/${activar ? 'activar' : 'desactivar'}`, 'POST');
     ocupado = false;
 
     if (r.status === 401) return;
     if (!r.ok) {
-      avisoError(r.mensaje);
+      avisoError(r.mensaje); // ULTIMO_ADMINISTRADOR, ROL_SUPERIOR, USUARIO_BLOQUEADO, USUARIO_NO_ENCONTRADO…: manda el servidor
+      if (r.status === 404) { await cargar(false); return; } // la persona ya no está en la lista
       renderizar(); // vuelve a habilitar los botones con las reglas de la interfaz
-      enfocar(u.id, activar ? 'activar' : 'desactivar');
+      enfocar(u.usuarioId, activar ? 'activar' : 'desactivar');
       return;
     }
     UI.toast(activar ? `${nombre} puede volver a iniciar sesión.` : `${nombre} fue desactivado y sus sesiones se cerraron.`, 'success');
-    await cargar(false);
-    enfocar(u.id, activar ? 'desactivar' : 'activar');
+    await cargar(false); // el backend responde solo { exitoso }: se recarga la lista
+    enfocar(u.usuarioId, activar ? 'desactivar' : 'activar');
   }
 
   // ------------------------------------------------------------ formularios (utilidades)
@@ -368,10 +396,15 @@
 
   // ------------------------------------------------------------ crear usuario
 
-  const CAMPOS_CREAR = { nombres: 'crear-nombres', apellidos: 'crear-apellidos', email: 'crear-email', cargo: 'crear-cargo', claveTemporal: 'crear-clave', roles: 'crear-roles' };
+  const CAMPOS_CREAR = { nombres: 'crear-nombres', apellidos: 'crear-apellidos', email: 'crear-email', cargo: 'crear-cargo', password: 'crear-clave', roles: 'crear-roles' };
+
+  /** bcrypt solo usa los primeros 72 BYTES: un texto con acentos o emojis puede pasar de 72 bytes con menos caracteres. */
+  function bytes(valor) {
+    return new TextEncoder().encode(valor).length;
+  }
 
   function requisitosClave(valor) {
-    return { largo: valor.length >= MIN_CLAVE, letra: /[A-Za-z]/.test(valor), numero: /\d/.test(valor) };
+    return { largo: valor.length >= MIN_CLAVE && valor.length <= MAX_CLAVE && bytes(valor) <= MAX_CLAVE };
   }
 
   function pintarRequisitos() {
@@ -403,8 +436,9 @@
     if (!v('crear-apellidos')) errores.apellidos = 'Ingresa los apellidos.';
     if (!v('crear-email')) errores.email = 'Ingresa el correo electrónico.';
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v('crear-email'))) errores.email = 'Ingresa un correo electrónico válido.';
-    const clave = requisitosClave($('crear-clave').value);
-    if (!clave.largo || !clave.letra || !clave.numero) errores.claveTemporal = `La clave debe tener al menos ${MIN_CLAVE} caracteres, con letras y números.`;
+    const valorClave = $('crear-clave').value;
+    if (valorClave.length < MIN_CLAVE) errores.password = `La contraseña debe tener entre ${MIN_CLAVE} y ${MAX_CLAVE} caracteres.`;
+    else if (!requisitosClave(valorClave).largo) errores.password = `La contraseña es demasiado larga: máximo ${MAX_CLAVE} caracteres (los acentos y símbolos ocupan más).`;
     if (!rolesMarcados($('crear-roles')).length) errores.roles = 'Elige al menos un rol.';
     return errores;
   }
@@ -439,10 +473,12 @@
       nombres: $('crear-nombres').value.trim(),
       apellidos: $('crear-apellidos').value.trim(),
       email: $('crear-email').value.trim(),
-      cargo: $('crear-cargo').value.trim(),
       roles: rolesMarcados($('crear-roles')),
-      claveTemporal: $('crear-clave').value
+      password: $('crear-clave').value
     };
+    // El backend rechaza un cargo vacío (400): si no se escribió, el campo no se envía.
+    const cargo = $('crear-cargo').value.trim();
+    if (cargo) cuerpo.cargo = cargo;
 
     ocupadoFormulario($('crear-enviar'), 'Crear usuario', true);
     const r = await pedir(RUTA_USUARIOS, 'POST', cuerpo);
@@ -451,14 +487,14 @@
 
     if (r.ok) {
       $('dlg-crear').close();
-      UI.toast(`${cuerpo.nombres} ${cuerpo.apellidos} ya puede iniciar sesión con la clave temporal.`, 'success');
+      UI.toast(`${cuerpo.nombres} ${cuerpo.apellidos} ya puede iniciar sesión con la contraseña inicial.`, 'success');
       await cargar(false);
       return;
     }
 
+    // Errores reales: 409 EMAIL_EXISTENTE (bajo el correo); 403 ROL_NO_ASIGNABLE, 400 ROL_INVALIDO y el 400 sin código
+    // de validación se muestran con el mensaje del servidor en el aviso del diálogo.
     const codigo = r.data && r.data.codigo;
-    const campos = r.data && typeof r.data.campos === 'object' && r.data.campos ? r.data.campos : null;
-    if (campos) mostrarErroresCampos(campos);
     if (codigo === 'EMAIL_EXISTENTE') {
       campoError('crear-email', r.mensaje);
       $('crear-email').focus();
@@ -480,7 +516,7 @@
 
     const actuales = u.roles || [];
     const unico = u.estado === 'ACTIVA' && actuales.includes(ROL_ADMIN) && administradoresActivos().length === 1;
-    const propioAdmin = u.esUstedMismo && actuales.includes(ROL_ADMIN);
+    const propioAdmin = esPropio(u) && actuales.includes(ROL_ADMIN);
     const fijos = [];
     let motivo = '';
     if (propioAdmin) { fijos.push(ROL_ADMIN); motivo = 'No puedes quitarte este rol a ti mismo.'; }
@@ -518,18 +554,18 @@
 
     const persona = editando;
     ocupadoFormulario($('roles-enviar'), 'Guardar roles', true);
-    const r = await pedir(`${RUTA_USUARIOS}/${encodeURIComponent(persona.id)}/roles`, 'PUT', { roles: nuevos });
+    const r = await pedir(`${RUTA_USUARIOS}/${encodeURIComponent(persona.usuarioId)}/roles`, 'PUT', { roles: nuevos });
     if (r.status === 401) return;
     ocupadoFormulario($('roles-enviar'), 'Guardar roles', false);
 
     if (!r.ok) {
-      banner('roles-error', r.mensaje); // 409 ULTIMO_ADMINISTRADOR, 403 PRIVILEGIO_SUPERIOR, etc.: manda el servidor
+      banner('roles-error', r.mensaje); // 409 ULTIMO_ADMINISTRADOR, 403 ROL_SUPERIOR / ROL_NO_ASIGNABLE, 404, 400 ROL_INVALIDO: manda el servidor
       return;
     }
     $('dlg-roles').close();
     UI.toast(`Roles de ${nombreCompleto(persona)} actualizados.`, 'success');
     await cargar(false);
-    enfocar(persona.id, 'roles');
+    enfocar(persona.usuarioId, 'roles');
   }
 
   // ------------------------------------------------------------ eventos
@@ -553,7 +589,7 @@
     $('usr-cuerpo').addEventListener('click', e => {
       const b = e.target instanceof Element ? e.target.closest('button[data-accion]') : null;
       if (!b || b.disabled) return;
-      const u = usuarios.find(x => x.id === b.dataset.id);
+      const u = usuarios.find(x => x.usuarioId === b.dataset.id);
       if (!u) return;
       if (b.dataset.accion === 'roles') abrirRoles(u);
       else cambiarEstado(u, b.dataset.accion === 'activar');
