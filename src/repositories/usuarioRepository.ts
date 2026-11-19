@@ -12,6 +12,7 @@
 import * as bcrypt from "bcryptjs";
 import type { PoolClient } from "pg";
 import { pool } from "../db/pool";
+import { registrarEventoSospechoso } from "./seguridadRepository";
 
 export const ROLES_ASIGNABLES: Record<string, string[]> = {
   ADMIN_EMPRESA: ["ELABORADOR_EMPRESA", "ADMIN_EMPRESA"],
@@ -97,7 +98,8 @@ interface Miembro {
   roles: string[];
 }
 
-async function cargarMiembro(c: Db, organizacionId: string, usuarioId: string): Promise<Miembro> {
+async function cargarMiembro(c: Db, actor: Actor, usuarioId: string): Promise<Miembro> {
+  const organizacionId = actor.organizacionId;
   const r = await c.query(
     `SELECT uo.id, uo.estado, u.estado AS estado_usuario,
             COALESCE(array_agg(ro.codigo) FILTER (WHERE ro.codigo IS NOT NULL), '{}') AS roles
@@ -110,6 +112,16 @@ async function cargarMiembro(c: Db, organizacionId: string, usuarioId: string): 
     [organizacionId, usuarioId]
   );
   if (r.rowCount === 0) {
+    // Si el usuario existe pero es de otra organización, la respuesta es la misma 404
+    // (no se revela) y queda un evento sospechoso (PB-13).
+    const existe = await pool.query("SELECT 1 FROM valia.usuarios WHERE id = $1", [usuarioId]);
+    if ((existe.rowCount ?? 0) > 0) {
+      await registrarEventoSospechoso({
+        tipo: "ORGANIZACION_AJENA", ip: actor.ip, userAgent: actor.userAgent,
+        usuarioId: actor.usuarioId, organizacionId: actor.organizacionId,
+        metadata: { origen: "usuarios", objetivoUsuarioId: usuarioId },
+      });
+    }
     throw new ErrorUsuarios(404, "USUARIO_NO_ENCONTRADO", "Usuario no encontrado.");
   }
   const f = r.rows[0];
@@ -125,9 +137,9 @@ async function cargarMiembro(c: Db, organizacionId: string, usuarioId: string): 
 async function exigirGestionable(c: Db, actor: Actor, objetivo: string, miembro: Miembro) {
   const permitidos = rolesAsignablesPor(actor.roles);
   if (miembro.roles.some((r) => !permitidos.includes(r))) {
-    await registrarEvento(pool, "ESCALADA_DENEGADA", actor, {
+    await registrarEventoSospechoso({ tipo: "ESCALADA_DENEGADA", ip: actor.ip, userAgent: actor.userAgent, usuarioId: actor.usuarioId, organizacionId: actor.organizacionId, metadata: {
       objetivoUsuarioId: objetivo, motivo: "usuario con rol superior o ajeno", rolesObjetivo: miembro.roles,
-    });
+    } });
     throw new ErrorUsuarios(403, "ROL_SUPERIOR", "No puedes gestionar a un usuario con un rol superior al tuyo.");
   }
 }
@@ -167,9 +179,9 @@ async function idsDeRoles(c: Db, actor: Actor, objetivo: string | null, roles: s
   const permitidos = rolesAsignablesPor(actor.roles);
   const fuera = roles.filter((x) => !permitidos.includes(x));
   if (fuera.length > 0) {
-    await registrarEvento(pool, "ESCALADA_DENEGADA", actor, {
+    await registrarEventoSospechoso({ tipo: "ESCALADA_DENEGADA", ip: actor.ip, userAgent: actor.userAgent, usuarioId: actor.usuarioId, organizacionId: actor.organizacionId, metadata: {
       objetivoUsuarioId: objetivo, motivo: "rol no asignable", rolesSolicitados: roles,
-    });
+    } });
     throw new ErrorUsuarios(403, "ROL_NO_ASIGNABLE", "No puedes asignar un rol superior al tuyo o ajeno a tu organización.");
   }
   return r.rows as { id: string; codigo: string }[];
@@ -246,7 +258,7 @@ export async function crearUsuario(actor: Actor, d: DatosNuevoUsuario): Promise<
 export async function cambiarEstadoUsuario(actor: Actor, usuarioId: string, activar: boolean) {
   await enTransaccion(async (c) => {
     await bloquearOrganizacion(c, actor.organizacionId);
-    const m = await cargarMiembro(c, actor.organizacionId, usuarioId);
+    const m = await cargarMiembro(c, actor, usuarioId);
     await exigirGestionable(c, actor, usuarioId, m);
     if (!activar) {
       if (esAdminActivo(m)) await exigirOtroAdministrador(c, actor.organizacionId, usuarioId);
@@ -271,7 +283,7 @@ export async function cambiarEstadoUsuario(actor: Actor, usuarioId: string, acti
 export async function asignarRoles(actor: Actor, usuarioId: string, rolesNuevos: string[]) {
   await enTransaccion(async (c) => {
     await bloquearOrganizacion(c, actor.organizacionId);
-    const m = await cargarMiembro(c, actor.organizacionId, usuarioId);
+    const m = await cargarMiembro(c, actor, usuarioId);
     await exigirGestionable(c, actor, usuarioId, m);
     const roles = await idsDeRoles(c, actor, usuarioId, rolesNuevos);
     if (esAdminActivo(m) && !rolesNuevos.includes(ROL_ADMIN)) {

@@ -22,6 +22,7 @@ import {
   leerToken,
   ponerCookie,
   borrarCookie,
+  claveIntentos,
   estaBloqueado,
   registrarFallo,
   limpiarFallos,
@@ -55,6 +56,7 @@ import {
   actualizarResultadoPlanillaApp,
 } from "./repositories/planillaAppRepository";
 import { guardarEvento, listarEventos, type DatosActor } from "./repositories/eventoRepository";
+import { planillaDeOtraOrganizacion, registrarEventoSospechoso } from "./repositories/seguridadRepository";
 import { auditoriaRouter } from "./routes/auditoria";
 import { usuariosRouter } from "./routes/usuarios";
 
@@ -67,6 +69,25 @@ function datosActor(req: express.Request): DatosActor {
     userAgent: req.get("user-agent"),
     rolSnapshot: req.sesion!.roles.join(","),
   };
+}
+
+/**
+ * 404 de planilla. Si el id existe pero en OTRA organización, la respuesta es la misma
+ * (no se revela nada) y se deja un evento sospechoso (PB-13).
+ */
+async function planillaNoEncontrada(req: express.Request, res: express.Response) {
+  const id = String(req.params.id);
+  if (await planillaDeOtraOrganizacion(id, req.sesion!.organizacionId)) {
+    await registrarEventoSospechoso({
+      tipo: "ORGANIZACION_AJENA",
+      ip: req.ip,
+      userAgent: req.get("user-agent"),
+      usuarioId: req.sesion!.usuarioId,
+      organizacionId: req.sesion!.organizacionId,
+      metadata: { origen: "planilla", planillaId: id, ruta: `${req.method} ${req.route?.path ?? req.path}` },
+    });
+  }
+  return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
 }
 
 /** Datos del actor que se guardan en el evento de borrado. */
@@ -160,15 +181,15 @@ app.post("/api/auth/login", async (req, res) => {
     if (typeof email !== "string" || typeof password !== "string" || !email || !password || email.length > 255 || password.length > 128) {
       return res.status(400).json({ exitoso: false, mensaje: "Correo y contraseña son obligatorios." });
     }
-    const clave = `${req.ip}|${email.toLowerCase()}`;
-    if (estaBloqueado(clave)) return res.status(429).json({ exitoso: false, mensaje: "Demasiados intentos." });
+    const clave = claveIntentos(req.ip ?? "", email);
+    if (await estaBloqueado(clave)) return res.status(429).json({ exitoso: false, mensaje: "Demasiados intentos." });
 
     const token = await iniciarSesion(email, password, req.ip ?? "", req.headers["user-agent"] ?? "");
     if (!token) {
-      registrarFallo(clave);
+      await registrarFallo(clave, { ip: req.ip, userAgent: req.get("user-agent") });
       return res.status(401).json({ exitoso: false, mensaje: "Correo o contraseña incorrectos." });
     }
-    limpiarFallos(clave);
+    await limpiarFallos(clave);
     ponerCookie(res, token);
     const s = await obtenerSesion(token);
     res.json({ exitoso: true, usuario: s && { nombre: s.nombre, email: s.email, organizacion: s.organizacion, roles: s.roles } });
@@ -209,7 +230,17 @@ app.post("/api/auth/organizacion-activa", autenticar, async (req, res) => {
       return res.status(400).json({ exitoso: false, mensaje: "organizacionId no es válido." });
     }
     const ok = await cambiarOrganizacionActiva(leerToken(req)!, req.sesion!.usuarioId, id);
-    if (!ok) return res.status(403).json({ exitoso: false, mensaje: "No perteneces a esa organización." });
+    if (!ok) {
+      await registrarEventoSospechoso({
+        tipo: "ORGANIZACION_AJENA",
+        ip: req.ip,
+        userAgent: req.get("user-agent"),
+        usuarioId: req.sesion!.usuarioId,
+        organizacionId: req.sesion!.organizacionId,
+        metadata: { origen: "organizacion-activa", organizacionSolicitada: id },
+      });
+      return res.status(403).json({ exitoso: false, mensaje: "No perteneces a esa organización." });
+    }
     const s = await obtenerSesion(leerToken(req)!);
     res.json({
       exitoso: true,
@@ -358,7 +389,7 @@ app.get("/api/planillas", async (req, res) => {
 app.get("/api/planillas/:id/eventos", async (req, res) => {
   try {
     const planilla = await obtenerPlanillaApp(req.params.id, req.sesion!.organizacionId);
-    if (!planilla) return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
+    if (!planilla) return planillaNoEncontrada(req, res);
 
     const eventos = await listarEventos(req.params.id, req.sesion!.organizacionId);
     res.json({ exitoso: true, eventos });
@@ -370,7 +401,7 @@ app.get("/api/planillas/:id/eventos", async (req, res) => {
 app.get("/api/planillas/:id", async (req, res) => {
   try {
     const planilla = await obtenerPlanillaApp(req.params.id, req.sesion!.organizacionId);
-    if (!planilla) return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
+    if (!planilla) return planillaNoEncontrada(req, res);
     res.json({ exitoso: true, planilla });
   } catch (error) {
     res.status(500).json({ exitoso: false, mensaje: "No se pudo consultar la planilla." });
@@ -386,7 +417,7 @@ app.patch("/api/planillas/:id/empleados/:indice", express.json(), bloquearSiAlte
     if (!campo) return res.status(400).json({ exitoso: false, mensaje: "Falta el campo a actualizar." });
 
     const planilla = await obtenerPlanillaApp(id, req.sesion!.organizacionId);
-    if (!planilla) return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
+    if (!planilla) return planillaNoEncontrada(req, res);
 
     if (planilla.estado === "completada") {
       return res.status(400).json({ exitoso: false, mensaje: "Esta planilla ya fue completada y descargada. No se puede editar." });
@@ -488,7 +519,7 @@ app.post("/api/planillas/:id/marcar-corregida", bloquearSiAlterada("marcar la pl
   try {
     const id = req.params.id;
     const planilla = await obtenerPlanillaApp(id, req.sesion!.organizacionId);
-    if (!planilla) return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
+    if (!planilla) return planillaNoEncontrada(req, res);
 
     if (planilla.estado === "completada") {
       return res.status(400).json({ exitoso: false, mensaje: "La planilla ya está completada." });
@@ -544,9 +575,7 @@ app.get("/api/planillas/:id/descargar", bloquearSiAlterada("descargar la planill
     const id = req.params.id;
     const planilla = await obtenerPlanillaApp(id, req.sesion!.organizacionId);
 
-    if (!planilla) {
-      return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
-    }
+    if (!planilla) return planillaNoEncontrada(req, res);
 
     const validados = validarEmpleados(
       planilla.empleados.map((empleado, i) => ({
@@ -624,7 +653,7 @@ app.delete("/api/planillas/:id", bloquearSiAlterada("eliminar la planilla"), asy
   try {
     const id = req.params.id;
     const planilla = await obtenerPlanillaApp(id, req.sesion!.organizacionId);
-    if (!planilla) return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
+    if (!planilla) return planillaNoEncontrada(req, res);
     if (planilla.estado === "completada") return responderPlanillaCompletada(res);
 
     const r = await eliminarPlanillaPersistida(id, req.sesion!.organizacionId, {
@@ -641,7 +670,7 @@ app.delete("/api/planillas/:id", bloquearSiAlterada("eliminar la planilla"), asy
           mensaje: "No se puede eliminar la planilla: se detectó una alteración en el archivo original.",
         });
       }
-      return res.status(404).json({ exitoso: false, mensaje: "Planilla no encontrada." });
+      return planillaNoEncontrada(req, res);
     }
     res.json({ exitoso: true, mensaje: "Planilla eliminada correctamente." });
   } catch (error) {

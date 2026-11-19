@@ -2,6 +2,15 @@ import { createHash, randomBytes } from "crypto";
 import * as bcrypt from "bcryptjs";
 import type { NextFunction, Request, Response } from "express";
 import { pool } from "../db/pool";
+import {
+  MAX_INTENTOS,
+  clasificarTokenRechazado,
+  consultarBloqueo,
+  limpiarIntentos,
+  registrarEventoSospechoso,
+  registrarIntentoFallido,
+  type EstadoIntentos,
+} from "../repositories/seguridadRepository";
 
 export interface SesionUsuario {
   usuarioId: string;
@@ -37,31 +46,34 @@ export const ROLES_USUARIOS = ["ADMIN_EMPRESA"];
 
 const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
 
-const MAX_INTENTOS = 5;
-const VENTANA_MS = 15 * 60 * 1000;
-const fallos = new Map<string, { n: number; hasta: number }>();
+// PB-13: el contador de intentos fallidos vive en valia.intentos_login (seguridadRepository),
+// no en memoria: sobrevive a reinicios y a varias instancias. La clave es ip + correo
+// normalizado, exista o no el usuario, así la respuesta no revela qué correos existen.
+export { claveIntentos } from "../repositories/seguridadRepository";
 
-export function estaBloqueado(clave: string): boolean {
-  const f = fallos.get(clave);
-  if (!f) return false;
-  if (Date.now() > f.hasta) {
-    fallos.delete(clave);
-    return false;
+export const estaBloqueado = consultarBloqueo;
+export const limpiarFallos = limpiarIntentos;
+
+/** Suma un fallo; si con él se alcanza el límite, deja un evento sospechoso (BLOQUEO_LOGIN). */
+export async function registrarFallo(
+  clave: string,
+  contexto: { ip?: string; userAgent?: string } = {}
+): Promise<EstadoIntentos> {
+  const estado = await registrarIntentoFallido(clave);
+  // Solo el intento que cruza el umbral registra el evento (los siguientes ya están bloqueados).
+  if (estado.contador === MAX_INTENTOS && estado.bloqueado) {
+    await registrarEventoSospechoso({
+      tipo: "BLOQUEO_LOGIN",
+      ip: contexto.ip,
+      userAgent: contexto.userAgent,
+      metadata: {
+        intentos: estado.contador,
+        bloqueadoHasta: estado.bloqueadoHasta?.toISOString() ?? null,
+        clave: clave.slice(0, 12), // prefijo del hash, solo para correlacionar eventos
+      },
+    });
   }
-  return f.n >= MAX_INTENTOS;
-}
-
-export function registrarFallo(clave: string): void {
-  const f = fallos.get(clave);
-  if (!f || Date.now() > f.hasta) {
-    fallos.set(clave, { n: 1, hasta: Date.now() + VENTANA_MS });
-  } else {
-    f.n += 1;
-  }
-}
-
-export function limpiarFallos(clave: string): void {
-  fallos.delete(clave);
+  return estado;
 }
 
 export async function iniciarSesion(
@@ -216,6 +228,22 @@ export function borrarCookie(res: Response): void {
   );
 }
 
+/**
+ * Un token que llega pero no abre sesión: desconocido o revocado (p. ej. tras cerrar sesión)
+ * deja un evento sospechoso. Uno solo expirado es normal y no se registra. El token no se guarda.
+ */
+async function registrarTokenRechazado(req: Request, token: string): Promise<void> {
+  const { motivo, usuarioId } = await clasificarTokenRechazado(hashToken(token));
+  if (motivo !== "DESCONOCIDO" && motivo !== "REVOCADO") return;
+  await registrarEventoSospechoso({
+    tipo: motivo === "REVOCADO" ? "SESION_REVOCADA_REUTILIZADA" : "TOKEN_INVALIDO",
+    ip: req.ip,
+    userAgent: req.get("user-agent"),
+    usuarioId,
+    metadata: { ruta: req.method + " " + req.path },
+  });
+}
+
 export async function autenticar(
   req: Request,
   res: Response,
@@ -225,6 +253,7 @@ export async function autenticar(
     const token = leerToken(req);
     const sesion = token ? await obtenerSesion(token) : null;
     if (!sesion) {
+      if (token) await registrarTokenRechazado(req, token);
       return res
         .status(401)
         .json({ exitoso: false, mensaje: "Sesión no válida o expirada." });
