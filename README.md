@@ -118,10 +118,11 @@ Conectado a `valia_db` con el administrador, ejecuta en este orden (es el mismo 
 | 5 | `database/007_trazabilidad.sql` | Estructuras de auditoría y eventos |
 | 6 | `database/008_seguridad_bitacora.sql` | Restringe a `valia_app` la bitácora a SELECT e INSERT |
 | 7 | `database/009_bitacora_integra.sql` | Los eventos sobreviven al borrar una planilla; el trigger rechaza UPDATE y DELETE en la bitácora (Sprint 7) |
+| 8 | `database/010_seguridad_usuarios.sql` | Organización activa en la sesión, intentos de acceso persistentes y eventos sospechosos de solo inserción (Sprint 8) |
 
 `004_queries_dev.sql` (consultas de comprobación) y `005_dev_login.sql` (restablece la credencial local) son opcionales y no se aplican en el CI.
 
-Las migraciones 008 y 009 debe ejecutarlas un administrador distinto del usuario de la aplicación. En Windows, si tu base ya existía antes de 007 y 008, `pruebas-seguridad/aplicar-permisos-sprint6.ps1` las aplica con respaldo previo.
+Las migraciones 008, 009 y 010 debe ejecutarlas un administrador distinto del usuario de la aplicación. En Windows, si tu base ya existía antes de 007 y 008, `pruebas-seguridad/aplicar-permisos-sprint6.ps1` las aplica con respaldo previo.
 
 **Si tu base es de antes del Sprint 7**, solo te falta la `009`: ejecútala con el administrador. No vuelvas a ejecutar la `007` después de la `009`, porque restauraría el borrado en cascada de los eventos. Detalle en `database/README.md` y `docs/sprint7/BACKEND-S7.md`.
 
