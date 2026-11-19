@@ -13,6 +13,9 @@ import {
   requerirRol,
   ROLES_PLANILLAS,
   ROLES_AUDITORIA,
+  ROLES_USUARIOS,
+  listarOrganizacionesDisponibles,
+  cambiarOrganizacionActiva,
   iniciarSesion,
   obtenerSesion,
   cerrarSesion,
@@ -53,6 +56,7 @@ import {
 } from "./repositories/planillaAppRepository";
 import { guardarEvento, listarEventos, type DatosActor } from "./repositories/eventoRepository";
 import { auditoriaRouter } from "./routes/auditoria";
+import { usuariosRouter } from "./routes/usuarios";
 
 const app = express();
 
@@ -182,10 +186,43 @@ app.post("/api/auth/logout", async (req, res) => {
   res.json({ exitoso: true });
 });
 
-app.get("/api/auth/me", autenticar, (req, res) => {
-  const s = req.sesion!;
-  res.json({ exitoso: true, usuario: { nombre: s.nombre, email: s.email, organizacion: s.organizacion, roles: s.roles } });
+app.get("/api/auth/me", autenticar, async (req, res) => {
+  try {
+    const s = req.sesion!;
+    res.json({
+      exitoso: true,
+      usuario: { nombre: s.nombre, email: s.email, organizacion: s.organizacion, roles: s.roles },
+      organizacionActiva: { id: s.organizacionId, nombre: s.organizacion },
+      organizacionesDisponibles: await listarOrganizacionesDisponibles(s.usuarioId),
+    });
+  } catch (error) {
+    res.status(500).json({ exitoso: false, mensaje: "Error interno." });
+  }
 });
+
+// PB-17: la organización activa vive en la sesión. Solo se acepta una donde el usuario
+// está activo; una ajena responde 403 y no cambia nada.
+app.post("/api/auth/organizacion-activa", autenticar, async (req, res) => {
+  try {
+    const id = req.body?.organizacionId;
+    if (typeof id !== "string" || !esUuid(id)) {
+      return res.status(400).json({ exitoso: false, mensaje: "organizacionId no es válido." });
+    }
+    const ok = await cambiarOrganizacionActiva(leerToken(req)!, req.sesion!.usuarioId, id);
+    if (!ok) return res.status(403).json({ exitoso: false, mensaje: "No perteneces a esa organización." });
+    const s = await obtenerSesion(leerToken(req)!);
+    res.json({
+      exitoso: true,
+      usuario: s && { nombre: s.nombre, email: s.email, organizacion: s.organizacion, roles: s.roles },
+      organizacionActiva: s && { id: s.organizacionId, nombre: s.organizacion },
+    });
+  } catch (error) {
+    res.status(500).json({ exitoso: false, mensaje: "Error interno." });
+  }
+});
+
+// PB-17: gestión de usuarios de la organización de la sesión (routes/usuarios.ts).
+app.use("/api/usuarios", autenticar, requerirRol(...ROLES_USUARIOS), usuariosRouter);
 
 // PB-11: consultas de solo lectura del auditor de la CSS (rutas GET en routes/auditoria.ts).
 app.use("/api/auditoria", autenticar, requerirRol(...ROLES_AUDITORIA), auditoriaRouter);
