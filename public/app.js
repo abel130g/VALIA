@@ -7,6 +7,7 @@ const UI = window.ValiaUI;
 
 let selected = null;
 let busy = false;
+const Dup = window.ValiaDuplicados;
 
 function status(message, kind = '') {
   $('status').hidden = !message;
@@ -20,6 +21,47 @@ function clearSelection() {
   $('selection').hidden = true;
   $('submit').disabled = true;
   ocultarAvisoReemplazo();
+  $('datos-carga').hidden = true;
+  $('dato-mes').value = '';
+  $('dato-anio').value = '';
+  $('dato-tipo').value = 'ORDINARIA';
+  $('dato-confirmado').checked = false;
+}
+
+// ============================================================
+// EMPRESA Y PERÍODO (Sprint 9)
+// La empresa es la organización activa. El período no trae valor por defecto: se elige y se
+// confirma. Se envían como campos del formulario (un backend que no los use los ignora).
+// ============================================================
+
+function declarados() {
+  const mes = $('dato-mes').value;
+  const anio = $('dato-anio').value;
+  return {
+    empresa: (window.valiaUsuario && window.valiaUsuario.organizacion) || 'Tu organización',
+    periodo: mes && anio ? `${anio}-${mes}` : '',
+    tipo: $('dato-tipo').value
+  };
+}
+
+/** Qué falta por completar, o '' si se puede enviar. */
+function faltaDeclarar() {
+  const { periodo } = declarados();
+  const hoy = new Date();
+  if (!periodo) return 'Elige el mes y el año que cubre la planilla.';
+  if (periodo > `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`) return 'El período no puede ser posterior al mes actual.';
+  if (!$('dato-confirmado').checked) return 'Marca la casilla para confirmar la empresa y el período.';
+  return '';
+}
+
+Dup.MESES.forEach((mes, i) => $('dato-mes').add(new Option(mes[0].toUpperCase() + mes.slice(1), String(i + 1).padStart(2, '0'))));
+for (let i = 0; i < 6; i++) $('dato-anio').add(new Option(String(new Date().getFullYear() - i)));
+for (const id of ['dato-mes', 'dato-anio', 'dato-tipo']) {
+  $(id).addEventListener('change', () => {
+    $('dato-confirmado').checked = false; // cambió lo que se confirmaba
+    status('');
+    if (selected) avisarReemplazo(selected);
+  });
 }
 
 // ============================================================
@@ -36,14 +78,16 @@ function clearSelection() {
 //     nueva (PLANILLA_REEMPLAZADA) como respaldo.
 // ============================================================
 
-const ESTADOS_REEMPLAZABLES = new Set(['pendiente', 'corregida', 'completada']);
 let consultaReemplazo = 0;
 let previaDetectada = null; // planilla que el aviso previo dijo que se reemplazaría (si la hay)
+let periodoRepetido = null; // otra planilla del mismo período y tipo
 
 function ocultarAvisoReemplazo() {
   consultaReemplazo++;
   previaDetectada = null;
+  periodoRepetido = null;
   $('aviso-reemplazo').hidden = true;
+  $('aviso-duplicado').hidden = true;
 }
 
 function fechaLegible(iso) {
@@ -52,30 +96,34 @@ function fechaLegible(iso) {
   return d.toLocaleString('es-PA', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
-/** Planilla en revisión que esta carga reemplazaría, o null. Nunca lanza. */
-async function buscarReemplazable(nombre) {
+/** Planillas de la organización con las que choca esta carga. Nunca lanza. */
+async function buscarCoincidencias(nombre) {
+  const nada = { mismoNombre: null, mismoPeriodo: null };
   try {
     const res = await fetch(ENDPOINT, { headers: { Accept: 'application/json' } });
-    if (!res.ok) return null;
+    if (!res.ok) return nada;
     const datos = await res.json();
-    const lista = Array.isArray(datos && datos.planillas) ? datos.planillas : [];
-    const clave = String(nombre || '').toLowerCase();
-    const candidatas = lista
-      .filter(p => p && String(p.nombreArchivo || '').toLowerCase() === clave && ESTADOS_REEMPLAZABLES.has(p.estado))
-      .sort((a, b) => String(b.fechaCarga || '').localeCompare(String(a.fechaCarga || '')));
-    return candidatas[0] || null;
+    return Dup.buscarCoincidencias(datos && datos.planillas, { nombre, ...declarados() });
   } catch {
-    return null;
+    return nada;
   }
 }
 
 async function avisarReemplazo(file) {
   const turno = ++consultaReemplazo;
-  const previa = await buscarReemplazable(file.name);
+  const { mismoNombre: previa, mismoPeriodo } = await buscarCoincidencias(file.name);
   if (turno !== consultaReemplazo || selected !== file) return; // el usuario ya cambió de archivo
-  if (!previa) return;
+
+  periodoRepetido = mismoPeriodo;
+  $('aviso-duplicado').hidden = !mismoPeriodo;
+  if (mismoPeriodo) {
+    $('aviso-duplicado-texto').textContent = `Posible duplicado: «${mismoPeriodo.nombreArchivo}» ya cubre ${Dup.periodoLegible(mismoPeriodo.periodo)}. Comprueba que no sea la misma planilla.`;
+  }
 
   previaDetectada = previa;
+  $('aviso-reemplazo').hidden = !previa;
+  if (!previa) return;
+
   const cuando = fechaLegible(previa.fechaCarga);
   const completada = previa.estado === 'completada';
   const estado = completada ? 'completada' : previa.estado === 'corregida' ? 'corregida' : 'pendiente de revisión';
@@ -85,7 +133,41 @@ async function avisarReemplazo(file) {
       ? 'Esa planilla ya generó su archivo Excel SIPE. Al enviar este archivo, la planilla completada y su registro en VALIA se eliminan y esta ocupa su lugar (el Excel que ya descargaste no cambia). '
       : 'Al enviar este archivo, la versión anterior y sus correcciones se eliminan y esta ocupa su lugar. ') +
     'Su actividad se conserva en la bitácora. Si no quieres reemplazarla, cambia el nombre del archivo.';
-  $('aviso-reemplazo').hidden = false;
+}
+
+/** Vuelve a consultar y pide la decisión. true si se puede enviar. */
+async function confirmarCarga(file) {
+  await avisarReemplazo(file);
+  if (previaDetectada) {
+    return UI.confirmar({
+      titulo: '¿Reemplazar la planilla anterior?',
+      texto: $('aviso-reemplazo-texto').textContent,
+      nota: 'Si cancelas, la planilla anterior permanece intacta.',
+      confirmar: 'Reemplazar planilla'
+    });
+  }
+  if (periodoRepetido) {
+    return UI.confirmar({
+      titulo: 'Posible planilla duplicada',
+      texto: `${$('aviso-duplicado-texto').textContent} Si continúas, podrían quedar dos planillas del mismo período.`,
+      nota: 'Si cancelas, no se envía nada.',
+      confirmar: 'Continuar con la carga'
+    });
+  }
+  return true;
+}
+
+/** El período registrado no coincide con el confirmado (o no se pudo consultar: null). Nunca lanza. */
+async function avisoPeriodo(id, periodo) {
+  if (!id) return null;
+  try {
+    const res = await fetch(`${ENDPOINT}/${encodeURIComponent(id)}`);
+    const { planilla } = await res.json();
+    if (!planilla || !Dup.periodoLegible(planilla.periodo) || planilla.periodo === periodo) return null;
+    return avisoProblemas([{ mensaje: `Confirmaste ${Dup.periodoLegible(periodo)}, pero la planilla quedó registrada en ${Dup.periodoLegible(planilla.periodo)}. Compruébalo antes de presentar el Excel SIPE.` }]);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -149,6 +231,8 @@ function choose(files) {
   $('file-size').textContent = `${tamanoLegible(file.size)} · Listo para enviar`;
   $('selection').hidden = false;
   $('submit').disabled = false;
+  $('datos-carga').hidden = false;
+  $('dato-empresa').textContent = declarados().empresa;
   avisarReemplazo(file);
 }
 
@@ -242,9 +326,11 @@ function detenerRotacion() {
 }
 
 /** Envía el archivo con XMLHttpRequest para conocer el avance real de la subida. */
-function enviar(archivo) {
+function enviar(archivo, campos) {
   return new Promise((resolver, rechazar) => {
     const cuerpo = new FormData();
+    // Los campos van antes del archivo: así el servidor ya los tiene al procesarlo.
+    for (const [clave, valor] of Object.entries(campos)) cuerpo.append(clave, valor);
     cuerpo.append('archivo', archivo);
 
     const xhr = new XMLHttpRequest();
@@ -395,17 +481,48 @@ $('upload-form').addEventListener('submit', async event => {
   event.preventDefault();
   if (!selected || busy) return;
 
+  const falta = faltaDeclarar();
+  if (falta) { status(falta, 'error'); $('status').focus(); return; }
+
   busy = true;
   $('controls').disabled = true;
   status('');
-  etapaSubida();
 
   const archivo = selected;
-  const previa = previaDetectada; // clearSelection() la limpia al terminar
+  const { periodo, tipo, empresa } = declarados();
 
   try {
-    const xhr = await enviar(archivo);
+    if (!(await confirmarCarga(archivo))) {
+      status('No se envió nada. La planilla anterior permanece intacta.');
+      return;
+    }
+    const previa = previaDetectada; // clearSelection() la limpia al terminar
+    const campos = { periodo, tipoPlanilla: tipo, empresaConfirmada: empresa };
+    if (previa) Object.assign(campos, { accionDuplicado: 'REEMPLAZAR', planillaDuplicadaId: previa.id });
+
+    etapaSubida();
+    let xhr = await enviar(archivo, campos);
     detenerRotacion();
+
+    // Duplicidad que detecta el servidor: idéntico se bloquea; posible duplicado se decide una vez.
+    if (xhr.status === 409) {
+      const conflicto = Dup.interpretar409(await leerJSON(xhr));
+      if (conflicto && conflicto.clase === 'identico') {
+        throw new Error('Este archivo ya está registrado en tu organización, aunque tenga otro nombre. No se creó otra planilla.');
+      }
+      if (conflicto && conflicto.puedeReemplazar) {
+        const reemplazar = await UI.confirmar({
+          titulo: '¿Reemplazar la planilla existente?',
+          texto: `«${conflicto.existente.nombreArchivo || 'Una planilla'}» es de la misma empresa, período y tipo.`,
+          nota: 'Si cancelas, esa planilla permanece intacta.',
+          confirmar: 'Reemplazar planilla'
+        });
+        if (!reemplazar) throw new Error('Cancelaste el reemplazo. La planilla anterior permanece intacta.');
+        etapaSubida();
+        xhr = await enviar(archivo, { ...campos, accionDuplicado: 'REEMPLAZAR', planillaDuplicadaId: conflicto.existente.id });
+        detenerRotacion();
+      }
+    }
 
     if (xhr.status === 401) { window.ValiaAuth.sesionExpirada(); return; }
     if (xhr.status === 403) {
@@ -441,6 +558,7 @@ $('upload-form').addEventListener('submit', async event => {
         const reemplazo = informado ? !!data.reemplazoDe : await confirmarReemplazo(data.id);
         const avisoExtra = [
           reemplazo ? avisoReemplazo(archivo.name, previa && (!data.reemplazoDe || previa.id === data.reemplazoDe) ? previa : null) : null,
+          await avisoPeriodo(data.id, periodo),
           avisoProblemas(data.problemasPlanilla)
         ].filter(Boolean);
         pintarResultado({
@@ -494,6 +612,7 @@ $('upload-form').addEventListener('submit', async event => {
       acciones,
       avisoExtra: [
         reemplazo ? avisoReemplazo(archivo.name, previa && (!idReemplazada || previa.id === idReemplazada) ? previa : null) : null,
+        await avisoPeriodo(planillaId, periodo),
         avisoProblemas(null, xhr.getResponseHeader('X-Problemas-Planilla'))
       ]
     });

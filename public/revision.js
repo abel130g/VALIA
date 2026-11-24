@@ -218,7 +218,7 @@ function renderizarMeta() {
 
   const chips = [
     chip(`estado ${est.clase}`, est.texto),
-    chip('plano', (auditor ? planilla.organizacion : planilla.nombreEmpresa) || 'Organización', 'edificio'),
+    chip('plano', (auditor ? planilla.organizacion : window.ValiaDuplicados.nombreEmpresa(planilla.nombreEmpresa)) || 'Organización', 'edificio'),
     auditor && planilla.ruc ? chip('plano', `RUC ${planilla.ruc}`) : null,
     periodoNoIndicado()
       ? chip('warning', textoPeriodo(), null, 'El documento no trae período; VALIA usó el mes de la carga. La cuota patronal no se puede verificar.')
@@ -420,6 +420,12 @@ function renderizarResumen() {
     detalle.textContent = auditor
       ? 'El archivo original no coincide con su huella digital. La organización no puede editar, descargar ni eliminar esta planilla.'
       : 'El archivo original no coincide con su huella digital. No se puede editar ni descargar; vuelve a cargar el archivo original.';
+  } else if (planilla.estado === 'rechazada') {
+    tono = 'error';
+    titulo.textContent = 'Planilla rechazada';
+    detalle.textContent = auditor
+      ? 'La organización no puede editarla ni descargarla.'
+      : 'No se puede editar ni descargar. Corrige el documento y vuelve a cargarlo.';
   } else if (e > 0 || a > 0) {
     tono = 'warning';
     const partes = [];
@@ -500,10 +506,10 @@ function renderizarBotones() {
 
   btnModo.setAttribute('aria-pressed', String(modoEdicion));
 
-  if (alterada) {
+  if (alterada || planilla.estado === 'rechazada') {
     modoEdicion = false;
     mostrar(btnModo, false); mostrar(btnMarcar, false); mostrar(btnDescargar, false);
-    $('modo-titulo').textContent = 'Planilla bloqueada';
+    $('modo-titulo').textContent = alterada ? 'Planilla bloqueada' : 'Planilla rechazada';
     return;
   }
 

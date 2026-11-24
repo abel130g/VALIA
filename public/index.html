@@ -21,6 +21,7 @@
   <script src="api.js" defer></script>
   <script src="auth.js" defer></script>
   <script src="mensajes.js" defer></script>
+  <script src="duplicados.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body class="app" data-pagina="carga">
@@ -123,6 +124,34 @@
                   <span id="file-size"></span>
                 </div>
                 <button id="remove" type="button" class="boton-texto icon-action" aria-label="Quitar archivo"><svg class="icono s" aria-hidden="true" focusable="false"><use href="assets/icons.svg#cerrar"></use></svg></button>
+              </div>
+
+              <div id="datos-carga" class="datos-carga" role="group" aria-labelledby="datos-carga-titulo" hidden>
+                <h3 id="datos-carga-titulo">Confirma los datos de la planilla</h3>
+                <p>Empresa: <strong id="dato-empresa"></strong></p>
+                <div class="datos-carga-rejilla">
+                  <label><span>Mes de cotización</span>
+                    <select id="dato-mes" class="campo"><option value="">Elige el mes</option></select>
+                  </label>
+                  <label><span>Año</span>
+                    <select id="dato-anio" class="campo"><option value="">Elige el año</option></select>
+                  </label>
+                  <label><span>Tipo</span>
+                    <select id="dato-tipo" class="campo">
+                      <option value="ORDINARIA">Ordinaria</option>
+                      <option value="COMPLEMENTARIA">Complementaria</option>
+                    </select>
+                  </label>
+                </div>
+                <label class="dato-confirmar">
+                  <input type="checkbox" id="dato-confirmado" />
+                  <span>Confirmo que la empresa y el período son correctos.</span>
+                </label>
+              </div>
+
+              <div id="aviso-duplicado" class="aviso warning" role="status" aria-live="polite" hidden>
+                <svg class="icono" aria-hidden="true" focusable="false"><use href="assets/icons.svg#alerta"></use></svg>
+                <p id="aviso-duplicado-texto"></p>
               </div>
 
               <div id="aviso-reemplazo" class="aviso aviso-reemplazo" role="status" aria-live="polite" hidden>

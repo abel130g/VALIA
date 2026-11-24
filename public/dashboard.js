@@ -5,6 +5,9 @@ let todas = [];
 let filtroActual = 'todas';
 let busqueda = '';
 let primeraCarga = true;
+let pagina = 1;
+let claveFiltros = ''; // al cambiar cualquier filtro se vuelve a la primera página
+const POR_PAGINA = 20;
 
 // Rutas por rol (PB-11): el auditor solo usa /api/auditoria/*, la empresa solo /api/planillas*.
 const RUTAS = {
@@ -28,11 +31,11 @@ function esAuditor() {
 
 function estadoLabel(estado) {
   return {
-    pendiente: { texto: 'Pendiente', clase: 'warning' },
-    corregida: { texto: 'Corregida', clase: 'info' },
-    completada: { texto: 'Completada', clase: 'success' },
-    rechazada: { texto: 'Rechazada', clase: 'error' }
-  }[estado] || { texto: estado || 'Sin estado', clase: '' };
+    pendiente: { texto: 'Pendiente', clase: 'warning', ayuda: 'Tiene errores o anomalías por corregir.' },
+    corregida: { texto: 'Corregida', clase: 'info', ayuda: 'Sin errores pendientes: lista para descargar el Excel SIPE.' },
+    completada: { texto: 'Completada', clase: 'success', ayuda: 'El Excel SIPE ya se generó. Solo lectura.' },
+    rechazada: { texto: 'Rechazada', clase: 'error', ayuda: 'No se puede editar ni descargar.' }
+  }[estado] || { texto: estado || 'Sin estado', clase: '', ayuda: '' };
 }
 
 /** "2 errores · 1 anomalía CSS" o "Sin errores ni anomalías". */
@@ -311,7 +314,7 @@ function puedeEliminar(p, alterada) {
 function htmlMeta(p, sep, empleados) {
   const partes = esAuditor()
     ? [p.organizacion || 'Organización', p.ruc ? `RUC ${p.ruc}` : '', p.periodo]
-    : [p.nombreEmpresa, p.periodo];
+    : [window.ValiaDuplicados.nombreEmpresa(p.nombreEmpresa), p.periodo];
   partes.push(`${empleados} ${empleados === 1 ? 'empleado' : 'empleados'}`);
   return partes.filter(Boolean).map(escapeHtml).join(sep);
 }
@@ -327,7 +330,7 @@ function htmlMetaTenue(p, sep, idCorto) {
 }
 
 function crearFila(p) {
-  const { texto, clase } = estadoLabel(p.estado);
+  const { texto, clase, ayuda } = estadoLabel(p.estado);
   const integridad = window.ValiaIntegridad;
   const alterada = integridad ? integridad.esAlterada(p.integridad) : false;
   const ext = extension(p.nombreArchivo);
@@ -346,7 +349,7 @@ function crearFila(p) {
       <span class="planilla-meta">${htmlMeta(p, sep, empleados)}</span>
       <span class="planilla-meta tenue">${htmlMetaTenue(p, sep, idCorto)}</span>
     </div>
-    <span class="chip estado planilla-estado ${clase}">${escapeHtml(texto)}</span>
+    <span class="chip estado planilla-estado ${clase}" title="${escapeHtml(ayuda)}">${escapeHtml(texto)}</span>
     <span class="planilla-integridad">${integridad ? integridad.htmlCompacto(p.integridad, { sinVerificar: esAuditor() }) : ''}</span>
     <time class="planilla-fecha" datetime="${escapeHtml(p.fechaCarga)}" title="${escapeHtml(UI.fechaCompleta(p.fechaCarga))}">${escapeHtml(UI.haceCuanto(p.fechaCarga))}</time>
     <div class="planilla-acciones">${htmlAcciones(p, alterada)}</div>
@@ -358,8 +361,18 @@ function renderizar() {
   const lista = $('list');
   const filtradas = filtrar();
 
+  const clave = [filtroActual, busqueda, filtroOrganizacion, filtroIntegridad, filtroDesde, filtroHasta].join('|');
+  if (clave !== claveFiltros) { claveFiltros = clave; pagina = 1; }
+  const paginas = Math.max(1, Math.ceil(filtradas.length / POR_PAGINA));
+  pagina = Math.min(pagina, paginas);
+  const inicio = (pagina - 1) * POR_PAGINA;
+
   lista.setAttribute('aria-busy', 'false');
-  lista.replaceChildren(...filtradas.map(crearFila));
+  lista.replaceChildren(...filtradas.slice(inicio, inicio + POR_PAGINA).map(crearFila));
+  $('paginacion').hidden = paginas === 1;
+  $('pagina-texto').textContent = `${inicio + 1}–${Math.min(inicio + POR_PAGINA, filtradas.length)} de ${filtradas.length} · Página ${pagina} de ${paginas}`;
+  $('pagina-ant').disabled = pagina === 1;
+  $('pagina-sig').disabled = pagina === paginas;
   renderizarVacio(filtradas.length !== 0);
   actualizarCuentas();
   actualizarExportar(filtradas.length);
@@ -395,6 +408,14 @@ document.querySelectorAll('.metrica').forEach(btn => {
     UI.transicion(() => fijarFiltro(btn.dataset.metrica));
   });
 });
+
+for (const [id, paso] of [['pagina-ant', -1], ['pagina-sig', 1]]) {
+  $(id).addEventListener('click', () => {
+    pagina += paso;
+    renderizar();
+    $('historial-title').scrollIntoView({ block: 'start' });
+  });
+}
 
 $('search').addEventListener('input', e => {
   busqueda = e.target.value.trim();

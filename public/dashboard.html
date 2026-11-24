@@ -23,6 +23,7 @@
   <script src="integridad.js" defer></script>
   <script src="mensajes.js" defer></script>
   <script src="exportar.js" defer></script>
+  <script src="duplicados.js" defer></script>
   <script src="dashboard.js" defer></script>
 </head>
 <body class="app" data-pagina="historial">
@@ -172,6 +173,12 @@
         </div>
 
         <div id="list" class="planilla-lista" aria-busy="true"></div>
+
+        <nav id="paginacion" class="paginacion" aria-label="Páginas del historial" hidden>
+          <button type="button" id="pagina-ant" class="ghost s">Anterior</button>
+          <span id="pagina-texto" class="cifras" role="status"></span>
+          <button type="button" id="pagina-sig" class="ghost s">Siguiente</button>
+        </nav>
 
         <div id="empty" class="vacio" hidden>
           <div class="vacio-icono" aria-hidden="true"><svg class="icono l" aria-hidden="true" focusable="false"><use href="assets/icons.svg#documento"></use></svg></div>
