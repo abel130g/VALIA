@@ -212,8 +212,9 @@ test("FE-S8-14 la carga avisa del reemplazo antes de enviar y lo confirma con re
   assert.match(html, /id="aviso-reemplazo-texto"/);
   const js = leer("app.js");
   // Misma regla que el backend (buscarPlanillaReemplazable): mismo nombre sin mayúsculas; pendiente, corregida o COMPLETADA.
-  assert.match(js, /ESTADOS_REEMPLAZABLES = new Set\(\['pendiente', 'corregida', 'completada'\]\)/);
-  assert.match(js, /toLowerCase\(\) === clave/);
+  const reglas = leer("duplicados.js"); // Sprint 9: la regla se movió a duplicados.js
+  assert.match(reglas, /ACTIVAS = new Set\(\['pendiente', 'corregida', 'completada'\]\)/);
+  assert.match(reglas, /toLowerCase\(\) === clave/);
   assert.match(js, /ya generó su archivo Excel SIPE/, "una completada ya generó su Excel SIPE");
   // Después de la carga se usa lo que informa el servidor: 422 `reemplazoDe`, descarga `X-Planilla-Reemplazada`.
   assert.match(js, /hasOwnProperty\.call\(data, 'reemplazoDe'\)/);
